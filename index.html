@@ -3529,6 +3529,7 @@ function pdSync(F){const B=F.querySelector('[data-pdlines]');if(!B)return;B.quer
 function pedTot(F){const o=F.querySelector('[data-pedtot]');if(!o)return;const v=k=>pnum((F.querySelector(`[name="${k}"]`)||{}).value)||0;o.textContent=nf2.format(r2(['igi','piva','dta','prv','ivaprv'].reduce((a,k)=>a+v(k),0)))}
 document.addEventListener('click',e=>{const t=e.target;if(!t.closest)return;const add=t.closest('[data-pdadd]'),del=t.closest('[data-pddel]');if(!add&&!del)return;e.preventDefault();e.stopPropagation();
   const B=t.closest('[data-pdlines]'),F=B.closest('form');if(add){B.querySelector('.lnrows').insertAdjacentHTML('beforeend',pdRow());const n=B.querySelectorAll('.pdrow');n[n.length-1].querySelector('input').focus()}else{t.closest('.pdrow').remove();if(!B.querySelector('.pdrow'))B.querySelector('.lnrows').insertAdjacentHTML('beforeend',pdRow())}pdSync(F)},true);
+document.addEventListener('input',e=>{const F=e.target.form,o=F&&F.querySelector('[data-pedpaycalc]');if(!o||!['pduty','pvat'].includes(e.target.name))return;const v=n=>pnum(F.querySelector(`[name="${n}"]`).value)||0,t=r2(v('pduty')+v('pvat')),b=o.querySelectorAll('b');b[0].textContent=plain(t);b[1].textContent=plain(r2(t-(+o.dataset.pedpaycalc||0)))});
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&t.dataset.pd&&t.form){pdSync(t.form);return}const F=t.form;if(F&&(F.dataset.reg||F.dataset.edit)==='ped')pedTot(F)});
 // 상환 계획 대비 실적: 구분별로 예정일까지의 계획 누계와 (예정일+5일까지) 실제 상환 누계를 비교
 function planEval(plan,pays){const out=new Map(),sum={};['원금','이자'].forEach(k=>{const P=(plan||[]).filter(x=>x.kind===k&&validD(x.date)&&+x.amount>0).sort((a,b)=>a.date<b.date?-1:1),A=(pays||[]).filter(x=>x.kind===k&&validD(x.date));
@@ -3786,7 +3787,7 @@ function pedPayModal(){const r=DB.ped.find(x=>x.id===modal.id);if(!r){modal=null
     <tr><td>부가세</td><td class="muted">IVA ${plain(+r.piva||0)} + IVA/PRV ${plain(+r.ivaprv||0)}</td><td>부가세대급금 · 수입 부가세</td><td class="n"><b>${plain(pedVat(r))}</b></td></tr>
     <tr><td><b>합계</b></td><td></td><td></td><td class="n"><b>${plain(pedTotal(r))}</b></td></tr></tbody></table>`;
   if(P)return `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">수입면장 지급 내역</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
-    <div class="mbody" style="display:grid;gap:12px">${head}${L.length?`<table class="tight"><thead><tr><th>지급일</th><th>은행</th><th>분류 · 계정</th><th class="n">금액</th><th></th></tr></thead><tbody>
+    <div class="mbody" style="display:grid;gap:12px">${head}${P.duty!=null?`<p class="note" style="margin:0">실지급: 관세 ${plain(P.duty)} · 부가세 ${plain(P.vat)} · 합계 ${plain(r2(P.duty+P.vat))} (면장 금액과 차액 ${plain(r2(P.duty+P.vat-pedTotal(r)))})</p>`:''}${L.length?`<table class="tight"><thead><tr><th>지급일</th><th>은행</th><th>분류 · 계정</th><th class="n">금액</th><th></th></tr></thead><tbody>
       ${L.map(c=>`<tr><td>${esc(c.date)}</td><td>${esc(bankOf(c))}</td><td>${esc(c.cat)} · ${esc(c.account)}</td><td class="n">${money(+c.amount||0)}</td><td><button type="button" class="act" data-cashgo="${c.id}">경리자료 →</button></td></tr>`).join('')}</tbody></table>`
       :`<p class="note" style="margin:0">${esc(P.date)} 지급 완료로만 표시했습니다 (운영 시작 전 지급 · 경리자료 전표 없음).</p>`}
       <p class="note" style="margin:0">지급 취소를 누르면 지급 완료 표시와 연결된 경리자료 전표가 함께 지워집니다.</p></div>
@@ -3794,7 +3795,10 @@ function pedPayModal(){const r=DB.ped.find(x=>x.id===modal.id);if(!r){modal=null
   const bn=bankNames('MXN').length?bankNames('MXN'):bankNames(),d0=validD(r.date)?r.date:TODAY;
   return `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><form data-pedpayf="${r.id}"><header><h3 id="mt">수입면장 지급 완료 처리</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
     <div class="mbody" style="display:grid;gap:14px">${head}
-      <div class="form"><label>지급일<input type="date" name="sdate" value="${d0}" required></label><label>지급 은행<select name="sbank" required>${bn.map(n=>`<option${n===bankFor('MXN')?' selected':''}>${esc(n)}</option>`).join('')}</select></label></div>
+      <div class="form"><label>지급일<input type="date" name="sdate" value="${d0}" required></label><label>지급 은행<select name="sbank" required>${bn.map(n=>`<option${n===bankFor('MXN')?' selected':''}>${esc(n)}</option>`).join('')}</select></label>
+        <label>실지급 관세 (IGI·DTA·PRV)<input type="number" step="any" min="0" name="pduty" value="${pedDuty(r)}" required></label><label>실지급 부가세 (IVA·IVA/PRV)<input type="number" step="any" min="0" name="pvat" value="${pedVat(r)}" required></label>
+        <div class="vatcalc" data-pedpaycalc="${pedTotal(r)}" aria-live="polite" style="grid-column:1/-1"><span>실지급 합계</span><b>${plain(pedTotal(r))}</b><span>면장 금액과 차액</span><b>0.00</b></div></div>
+      <p class="muted" style="margin:0;font-size:12px">PAGADO(실제 납부) 금액이 Proforma와 다르면 위 두 칸을 은행에서 실제로 나간 금액으로 고치세요. 경리자료 출금 전표가 이 금액으로 만들어집니다.</p>
       <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px"><input type="checkbox" name="snocash" style="margin-top:2px"${d0<OP_START()?' checked':''}><span>${OP_START().replace(/-/g,'.')} 이전 지급 · 완료로 표시만 하고 경리자료에는 반영하지 않음<br><span class="muted">지급일이 운영 시작일 전이면 자동으로 체크됩니다.</span></span></label>
       <p class="note" style="margin:0">확인하면 경리자료에 출금 전표 2건이 만들어집니다. 관세는 ${esc(cat)} · ${esc(acct)}, 부가세는 부가세대급금 · 수입 부가세입니다.</p></div>
     <footer><button type="button" class="btn" data-close="1">취소</button><button type="submit" class="btn primary">지급 확인</button></footer></form></div></div>`}
@@ -5607,7 +5611,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261130-145301';let VER_NEW=false;
+const APP_VER='20261130-155250';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6027,11 +6031,12 @@ document.addEventListener('submit',e=>{
     const r=DB.ped.find(x=>x.id===f.dataset.pedpayf);if(!r)return;const date=f.querySelector('[name="sdate"]').value;if(!validD(date)){toast('지급일을 확인해 주세요');return}
     const nc=f.querySelector('[name="snocash"]');if(nc&&nc.checked){r.pay={date,nocash:1};flashId=r.id;save();closeModal();renderMain();toast(`지급 완료로 표시했습니다 (${date}, 운영 시작 전 지급 · 경리자료 전표 없음)`);return}
     const bank=f.querySelector('[name="sbank"]').value||bankFor('MXN'),[cat,acct]=PED_ACC[r.kind]||PED_ACC['원자재'],tag=`면장 ${r.ped||'(번호 없음)'} · ${r.vendor||''}`,base={date,bank,type:'출금',party:'SAT',cur:'MXN',iva:'면세',factura:'수입(Pedimento)',uuid:'',link:r.id,linkMod:'ped'};
-    const rows=[[cat,acct,`관세 (IGI·DTA·PRV) · ${tag}`,pedDuty(r)],['부가세대급금','수입 부가세',`수입 부가세 (IVA·IVA/PRV) · ${tag}`,pedVat(r)]].filter(x=>x[3]>0.004);
+    const pv=n=>{const x=f.querySelector(`[name="${n}"]`);return x?r2(pnum(x.value)||0):null},dut=pv('pduty')??pedDuty(r),vat=pv('pvat')??pedVat(r);
+    const rows=[[cat,acct,`관세 (IGI·DTA·PRV) · ${tag}`,dut],['부가세대급금','수입 부가세',`수입 부가세 (IVA·IVA/PRV) · ${tag}`,vat]].filter(x=>x[3]>0.004);
     if(!rows.length){toast('관세와 부가세 금액이 없습니다');return}
     rows.reverse().forEach(([c,a,m,v])=>DB.cash.unshift(Object.assign({id:uid(),cat:c,account:a,memo:m,amount:v,sub:v},base)));UI.lastBank=bank;
-    r.pay={date,bank};flashId=r.id;save();closeModal();renderMain();
-    toast(`지급 완료 처리했고 경리자료에 ${bank} 출금 전표 ${rows.length}건(관세 ${plain(pedDuty(r))} · 부가세 ${plain(pedVat(r))})을 만들었습니다`,{label:'경리자료 보기',fn:()=>go('cash')});return;
+    r.pay={date,bank};if(Math.abs(dut-pedDuty(r))>0.004||Math.abs(vat-pedVat(r))>0.004)Object.assign(r.pay,{duty:dut,vat});flashId=r.id;save();closeModal();renderMain();
+    toast(`지급 완료 처리했고 경리자료에 ${bank} 출금 전표 ${rows.length}건(관세 ${plain(dut)} · 부가세 ${plain(vat)})을 만들었습니다${r.pay.duty!=null?` · 면장 금액과 차액 ${plain(r2(dut+vat-pedTotal(r)))}`:''}`,{label:'경리자료 보기',fn:()=>go('cash')});return;
   }
   if(f.dataset.settle){
     const mod=f.dataset.settle, isAR=mod==='ar', r=DB[mod].find(x=>x.id===modal.id);if(!r)return;
