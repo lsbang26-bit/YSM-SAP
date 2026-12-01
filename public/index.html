@@ -1254,7 +1254,7 @@ function syncFromAR(D){
 function save(){VCACHE.clear();calcReset();syncLinkedCash(DB);LS.set('ysm-sap-saved-at',Date.now());bkQueue();syncFromAR(DB);if(BANKS().length)DB.cash.forEach(r=>{if(!r.bank)r.bank=bankFor(r.cur)});if(LS.set(KEY,DB))savedAt=new Date();const el=$('#saved');if(el)el.textContent=savedText()}
 // 글씨·숫자 크기 (업무 화면과 팝업 전체 배율, 70% ~ 160%)
 const zmV=()=>{const v=+UI.zm;return v>=0.7&&v<=1.6?v:1};function zmApply(){document.documentElement.style.setProperty('--zm',zmV())}
-function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs})}
+function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs})}
 const savedText=()=>savedAt?`저장됨 ${pad(savedAt.getHours())}:${pad(savedAt.getMinutes())}`:'이 브라우저에 자동 저장';
 
 /* ---------- domain calcs (all return MXN) ---------- */
@@ -1717,7 +1717,7 @@ const kv=(l,v,s,tone,go)=>({l,v,s,tone,go});
 /* ---------- modules ---------- */
 const GROUPS=[
   {id:'dash',name:'대쉬보드',items:['dash-all']},
-  {id:'fin',name:'재무회계',items:['bank','cf','cash','fs','fscons','ledger','hq','ap','ar','assets','loans','stock','mfg','cost','ped']},
+  {id:'fin',name:'재무회계',items:['bank','cf','cash','fs','fscons','ledger','hq','ap','ar','assets','loans','stock','mfg','cost','ped','arap']},
   {id:'rep',name:'보고자료',items:['repw','repfund','repm'],subs:[{id:'rep-w',name:'주간',items:['repw','repfund']},{id:'rep-m',name:'월간',items:['repm']}]},
   {id:'tax',name:'세금',items:['cit','vat']},
   {id:'in',name:'입고관리',items:['vendors','inbound']},
@@ -4201,6 +4201,47 @@ Object.assign(MODS,{
   repw:{name:'주간보고자료',desc:'선택한 주(월~일)의 매출·손익·현금·채권채무·생산을 전주와 비교한 주간 보고서',page:()=>repPage('week'),toolbar:()=>repToolbar('week')},
   repfund:{name:'자금보고',desc:'선택한 주의 계좌별 자금 현황(전주 잔고·입금·출금·잔고)과 고객사별 입금 예상',page:()=>{const p=period(repAnchor('week'),'week');return `<div class="content">${fundCard(p)}${repArCard(p)}</div>`},toolbar:()=>repToolbar('week')},
   repm:{name:'경영실적',desc:'월별 경영실적 (YSM): 경영회의자료가 있는 달은 그 자료, 없는 달은 앱 자료로 손익현황·주요사항·월별 추이·재고·인원',page:()=>mgPage(),toolbar:()=>mgToolbar()},});
+/* ---------- AR/AP: 기간별 외상매출·외상매입 거래처별 현황 ---------- */
+// 주간(월~일) · 월간(달력 월) · 최근 1/2/3개월(기준일까지). 거래처별 기초잔액 + 발생 − 결제(수금·지급·상계) = 기말잔액, 기간 내 만기 미결과 연체
+const AX_MD=[['week','주간'],['month','월간'],['m1','1개월'],['m2','2개월'],['m3','3개월']];
+function axS(){const A=UI.ax=Object.assign({md:'week',a:TODAY,c:'MXN',q:'',open:{}},UI.ax||{});if(!validD(A.a))A.a=TODAY;if(!A.open)A.open={};return A}
+function axP(){const A=axS(),md=A.md;if(md==='week'||md==='month')return period(A.a,md);
+  const n=+md.slice(1),e=pd(A.a),s=new Date(e.getFullYear(),e.getMonth()-n,e.getDate()+1),start=ds(s),end=A.a,days=diffD(start,end)+1;
+  return {start,end,mode:'month',days,short:`${n}개월`,label:`${fmtDot(s)} ~ ${fmtDot(e)} · 최근 ${n}개월 (${days}일)`}}
+function axShift(n){const A=axS();if(n===0){A.a=TODAY;return}const md=A.md;
+  if(md==='week'){A.a=shift(A.a,'week',n);return}if(md==='month'){A.a=shift(A.a,'month',n);return}
+  const k=+md.slice(1)*n,d=pd(A.a),t=new Date(d.getFullYear(),d.getMonth()+k,1),last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();A.a=ds(new Date(t.getFullYear(),t.getMonth(),Math.min(d.getDate(),last)))}
+function axToolbar(){const A=axS(),p=axP(),u=A.md==='week'?'주':A.md==='month'?'달':A.md.slice(1)+'개월',now=p.start<=TODAY&&TODAY<=p.end;
+  return `<div class="seg" role="group" aria-label="조회 단위">${AX_MD.map(([k,l])=>`<button data-axmd="${k}" class="${A.md===k?'on':''}" aria-pressed="${A.md===k}">${l}</button>`).join('')}</div>
+    <div class="chips" role="group" aria-label="조회 기간"><button class="chip" data-axnav="-1">◀ 이전 ${u}</button><span class="chip on" aria-live="polite">${esc(p.label)}</span><button class="chip" data-axnav="1">다음 ${u} ▶</button>${now&&(A.md==='week'||A.md==='month'||A.a===TODAY)?'':`<button class="chip" data-axnav="0">오늘 기준</button>`}</div>
+    <input type="date" data-axdate="1" style="width:150px;flex:none" value="${esc(A.a)}" aria-label="기준일" title="기준일: 이 날짜가 들어간 주·달, 또는 이 날짜까지 최근 N개월">
+    <div class="seg" role="group" aria-label="표시 통화">${[['MXN','MXN 환산'],['USD','US$ 환산']].map(([k,l])=>`<button data-axcur="${k}" class="${A.c===k?'on':''}">${l}</button>`).join('')}</div>
+    <input type="search" data-axq="1" value="${esc(A.q||'')}" placeholder="거래처 검색" aria-label="거래처 검색" style="width:200px;flex:none">`}
+// 한 쪽(ar|ap)의 거래처별 집계. 금액은 MXN 환산
+function axData(md,p){const L=md==='ar'?DB.ar:DB.ap,pk=md==='ar'?'customer':'vendor',at=md==='ar'?arBalAt:apBalAt,ev=minS(p.end,TODAY),q=(axS().q||'').trim().toLowerCase(),G={};
+  const b0d=addDs(p.start,-1),g=n=>G[n]=G[n]||{n,cnt:0,open:0,add:0,set:0,close:0,due:0,od:0,rows:[]};
+  L.forEach(r=>{if(!validD(r.date)||r.date>p.end)return;const n=r[pk]||'–';if(q&&!n.toLowerCase().includes(q))return;
+    const b0=r.date<=b0d?at(r,b0d):0,cn=+r.amount<0&&(cnTgtOf(md,r)||r.cnDone),ad=r.date>=p.start&&!cn&&!isAdv(r)?mx(r,'amount'):0,b1=at(r,p.end),st=b0+ad-b1;
+    const dueIn=validD(r.due)&&r.due>=p.start&&r.due<=p.end&&b1>0.5?b1:0,od=validD(r.due)&&r.due<ev&&b1>0.5?b1:0;
+    if(Math.abs(b0)<0.5&&Math.abs(ad)<0.5&&Math.abs(b1)<0.5&&Math.abs(st)<0.5)return;
+    const x=g(n);x.cnt++;x.open+=b0;x.add+=ad;x.set+=st;x.close+=b1;x.due+=dueIn;x.od+=od;x.rows.push({r,b0,ad,st,b1,dueIn,od})});
+  return Object.values(G).sort((a,b)=>b.close-a.close||b.add-a.add)}
+function axCard(md,p){const A=axS(),D=axData(md,p),c=A.c,cv=v=>c==='USD'?v/FX():v,f=v=>Math.abs(v)<0.5?'<span class="muted">–</span>':fmtCur(cv(v),c==='USD'?'USD':'MXN'),
+  T=k=>sumBy(D,k),ar=md==='ar',t=ar?'AR · 외상매출 (거래처별)':'AP · 외상매입 (거래처별)',sl=ar?'수금·상계':'지급·상계',party=ar?'고객사':'공급처';
+  const sub=x=>x.rows.sort((a,b)=>a.r.date<b.r.date?-1:1).map(({r,b0,ad,st,b1,dueIn,od})=>`<tr class="axsub"><td style="padding-left:26px;color:var(--faint)">${esc(r.folio||r.ref||r.uuid&&r.uuid.slice(0,8)||'')}${r.item?` · ${esc(r.item)}`:''}</td><td class="n">${esc(r.date)}</td><td class="n">${validD(r.due)?`<span class="${od?'neg':''}">${esc(r.due)}</span>`:'<span class="muted">–</span>'}</td><td class="n">${f(b0)}</td><td class="n">${f(ad)}</td><td class="n">${f(st)}</td><td class="n"><b>${f(b1)}</b>${r.cur==='USD'&&Math.abs(b1)>0.5&&c!=='USD'?`<br><span class="muted" style="font-size:11px">${fmtCur(b1/rate('USD'),'USD')}</span>`:''}</td><td class="n">${f(dueIn)}</td><td class="n">${od?`<span class="neg">${f(od)}</span>`:f(0)}</td></tr>`).join('');
+  return `<div class="card"><header><h2>${t}</h2><span class="meta">${esc(p.label)} · ${D.length}곳</span></header>${D.length?`<div class="tw"><table>
+    <thead><tr><th>${party}</th><th class="n">Factura 날짜</th><th class="n">만기일</th><th class="n">기초 잔액</th><th class="n">기간 발생</th><th class="n">${sl}</th><th class="n">기말 잔액</th><th class="n">기간 내 만기 (미결)</th><th class="n">연체</th></tr></thead><tbody>
+    ${D.map(x=>{const k=md+'|'+x.n,o=!!A.open[k];return `<tr data-axopen="${esc(k)}" style="cursor:pointer" title="눌러서 Factura별 내역 ${o?'닫기':'보기'}"><td>${o?'▾':'▸'} ${esc(x.n)} <span class="muted">(${x.cnt}건)</span></td><td></td><td></td><td class="n">${f(x.open)}</td><td class="n">${f(x.add)}</td><td class="n">${f(x.set)}</td><td class="n"><b>${f(x.close)}</b></td><td class="n">${f(x.due)}</td><td class="n">${x.od>0.5?`<span class="neg">${f(x.od)}</span>`:f(0)}</td></tr>${o?sub(x):''}`}).join('')}
+    <tr><td><b>합계</b></td><td></td><td></td><td class="n"><b>${f(T('open'))}</b></td><td class="n"><b>${f(T('add'))}</b></td><td class="n"><b>${f(T('set'))}</b></td><td class="n"><b>${f(T('close'))}</b></td><td class="n"><b>${f(T('due'))}</b></td><td class="n"><b class="neg">${f(T('od'))}</b></td></tr>
+    </tbody></table></div>`:`<div class="empty">이 기간에 해당하는 ${ar?'외상매출':'외상매입'}이 없습니다.</div>`}</div>`}
+function arapPage(){const p=axP(),A=axS(),c=A.c,cv=v=>c==='USD'?v/FX():v,fm=v=>fmtCur(cv(v),c==='USD'?'USD':'MXN'),R=axData('ar',p),P=axData('ap',p),S=(L,k)=>sumBy(L,k);
+  return `<div class="content">${kpiHTML([kv('AR 기말 잔액',fm(S(R,'close')),'기간 발생 '+plain(cv(S(R,'add'))),'warn','ar'),kv('AR 기간 내 만기',fm(S(R,'due')),'아직 받지 못한 금액',''),kv('AR 연체',fm(S(R,'od')),'만기 지난 미수',S(R,'od')>0.5?'bad':''),
+    kv('AP 기말 잔액',fm(S(P,'close')),'기간 발생 '+plain(cv(S(P,'add'))),'warn','ap'),kv('AP 기간 내 만기',fm(S(P,'due')),'아직 지급하지 않은 금액',''),kv('AP 연체',fm(S(P,'od')),'만기 지난 미지급',S(P,'od')>0.5?'bad':'')])}
+    ${axCard('ar',p)}${axCard('ap',p)}
+    <div class="body" style="font-size:12px;color:var(--faint);padding:0 4px 16px">기초 잔액은 기간 시작 전날, 기말 잔액은 기간 마지막 날 기준입니다. 수금·지급은 경리자료 연결분과 운영 전 정산을 날짜대로 반영하고, 상계(Nota de crédito)도 포함합니다. 연체는 ${esc(minS(p.end,TODAY))} 기준으로 만기가 지난 미결 잔액입니다. ${c==='USD'?`US$ 환산은 1 US$ = ${nf2.format(FX())} MXN.`:'금액은 MXN 환산입니다.'}</div></div>`}
+if(UI.ax)UI.ax.a=TODAY; // 열 때마다 오늘 기준
+Object.assign(MODS,{arap:{name:'AR/AP',desc:'외상매출(AR)·외상매입(AP)을 주간·월간·최근 1/2/3개월 단위로 거래처별 기초잔액·발생·결제·기말잔액·만기·연체로 봅니다. 거래처를 누르면 Factura별 내역이 열립니다',page:()=>arapPage(),toolbar:()=>axToolbar()}});
+document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;if(t.dataset.axdate&&validD(t.value)){axS().a=t.value;saveUI();renderMain()}else if(t.dataset.axq!==undefined&&t.dataset.axq){axS().q=t.value;saveUI();renderMain()}});
 if(MODS[UI.mod]&&MODS[UI.mod].tab)UI.dtab=MODS[UI.mod].tab;
 if(!MODS[UI.mod]||MODS[UI.mod].hidden)UI.mod='dash-all';
 
@@ -5642,7 +5683,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261201-095333';let VER_NEW=false;
+const APP_VER='20261201-141144';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -5757,6 +5798,7 @@ document.addEventListener('click',e=>{
   if(e.target.closest('[data-cover]')){showCover();return}
   const t=e.target.closest('button');
   if(!t){const fd=e.target.closest('#main tr[data-fsd]');if(fd&&!e.target.closest('input,a')){modal={type:'fsd',k:fd.dataset.fsd};renderModal();return}
+    const ax=e.target.closest('#main tr[data-axopen]');if(ax){const A=axS();A.open[ax.dataset.axopen]=!A.open[ax.dataset.axopen];saveUI();renderMain();return}
     const mr=e.target.closest('#main tr[data-mgrow]');if(mr){modal={type:'mgd',ym:mgYm(),i:+mr.dataset.mgrow};renderModal();return}
     const la=e.target.closest('tr[data-ledacc]');if(la){UI.led={acc:la.dataset.ledacc};renderMain();return}
     const sk=e.target.closest('[data-stkprod]');if(sk){const [kind,item,s_,e_]=sk.dataset.stkprod.split('|');modal={type:'stkprod',kind,item,s:s_,e:e_};renderModal();return}
@@ -5826,6 +5868,9 @@ document.addEventListener('click',e=>{
   if(d.fclear){UI.flt=UI.flt||{};UI.flt[d.fclear]={};saveUI();renderMain();return}
   if(d.fset){const [id,k,v]=d.fset.split('|');UI.flt=UI.flt||{};const f=UI.flt[id]=UI.flt[id]||{};f[k]=f[k]===v?'':v;saveUI();renderMain();return}
   if(d.go){go(d.go);return}
+  if(d.axmd){axS().md=d.axmd;saveUI();renderMain();return}
+  if(d.axnav){axShift(+d.axnav);saveUI();renderMain();return}
+  if(d.axcur){axS().c=d.axcur;saveUI();renderMain();return}
   if(d.repnav){const [md,n]=d.repnav.split('|'),k=md==='week'?'rpw':'rpm';UI[k]=+n?shift(repAnchor(md),md,+n):TODAY;saveUI();renderMain();return}
   if(d.repxls){d.repxls==='month'?mgXls():repXls(d.repxls);return}
   if(d.tblxls){tblXls(d.tblxls);return}
