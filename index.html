@@ -4545,8 +4545,12 @@ MODS.vat.dash=p=>{const v=vatCalc(p);return kpiHTML([kv('매출세액',money(v.t
 const VR_ACC='부가세 환급',vrYmEnd=r=>{const m=String(r.ym||'').match(/^(\d{4})-(\d{2})$/);return m?ds(new Date(+m[1],+m[2],0)):(validD(r.date)?r.date:'')};
 const vrCash=end=>DB.cash.filter(c=>c.account===VR_ACC&&c.type==='입금'&&validD(c.date)&&c.date<=end);
 const vrSatInc=end=>DB.cash.filter(c=>c.type==='입금'&&c.cat==='영업외수익'&&/^SAT\b|SERVICIO DE ADMINISTRACI[OÓ]N TRIBUTARIA/i.test(c.party||'')&&validD(c.date)&&c.date<=end);
-function vrAlloc(end){const L=(DB.vatref||[]).filter(r=>{const e=vrYmEnd(r);return e&&e<=end}).sort((a,b)=>(a.ym||'')<(b.ym||'')?-1:(a.ym||'')>(b.ym||'')?1:0),A=new Map();let pool=sumBy(vrCash(end),M('amount'));
-  L.forEach(r=>{const v=Math.min(pool,Math.max(0,+r.amount||0));A.set(r.id,v);pool-=v});return {A,extra:pool}}
+// 입금 전표에 대상 월(vatYm, 또는 적요의 YYYY-MM / YYYY년 M월)이 있으면 그 달에 먼저, 나머지는 오래된 달부터
+const vrYmOf=c=>{if(/^\d{4}-\d{2}$/.test(c.vatYm||''))return c.vatYm;const t=(c.memo||'')+' '+(c.item||''),m=t.match(/(20\d\d)[-.\/년 ]+(\d{1,2})\s*월?/);return m?m[1]+'-'+String(+m[2]).padStart(2,'0'):''};
+function vrAlloc(end){const L=(DB.vatref||[]).filter(r=>{const e=vrYmEnd(r);return e&&e<=end}).sort((a,b)=>(a.ym||'')<(b.ym||'')?-1:(a.ym||'')>(b.ym||'')?1:0),A=new Map(L.map(r=>[r.id,0]));let pool=0;
+  const room=r=>Math.max(0,(+r.amount||0)-A.get(r.id));
+  vrCash(end).forEach(c=>{let v=mx(c,'amount');const y=vrYmOf(c),r=y&&L.find(x=>x.ym===y);if(r){const u=Math.min(v,room(r));A.set(r.id,A.get(r.id)+u);v-=u}pool+=v});
+  L.forEach(r=>{const u=Math.min(pool,room(r));A.set(r.id,A.get(r.id)+u);pool-=u});return {A,extra:pool}}
 const vrRecv=(r,end)=>vrAlloc(end||'9999-12-31').A.get(r.id)||0;
 // 재무상태표: 미수금(부가세 환급) = 신고 환급세액(그 달 말일 기준) − 받은 원금
 const vrRecvAt=end=>sumBy((DB.vatref||[]).filter(r=>{const e=vrYmEnd(r);return e&&e<=end}),r=>+r.amount||0)-sumBy(vrCash(end),M('amount'));
@@ -5751,7 +5755,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261201-154850';let VER_NEW=false;
+const APP_VER='20261201-155053';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
