@@ -4557,11 +4557,38 @@ const vrRecvAt=end=>sumBy((DB.vatref||[]).filter(r=>{const e=vrYmEnd(r);return e
 // 운영 시작 후 달의 환급세액은 앱의 부가세 계산(대변 잔액)에서 미수금으로 옮김
 const vrReclass=end=>{const o=OP_START().slice(0,7);return sumBy((DB.vatref||[]).filter(r=>(r.ym||'')>=o&&vrYmEnd(r)&&vrYmEnd(r)<=end),r=>+r.amount||0)};
 Object.assign(TONE,{'부분 수령':'warn','미수':'warn'});
+// 부가세 환급 입금 완료: 원금(세금납부 · 부가세 환급) + 이자(영업외수익 · 이자수익) + 물가조정(영업외수익 · 잡이익) 입금 전표를 만듦. 전표에 vrId·vatYm을 남겨 이 달 미수금에서 먼저 지움
+const vrRows=r=>DB.cash.filter(c=>c.vrId===r.id);
+function vrPayModal(){const r=(DB.vatref||[]).find(x=>x.id===modal.id);if(!r){modal=null;return ''}const L=vrRows(r),bal=r2((+r.amount||0)-vrRecv(r));
+  const head=`<div style="font-size:13px"><b>${esc(r.ym||'')} 부가세 환급</b> · 신청액 ${plain(+r.amount||0)} · 수령 원금 ${plain(vrRecv(r))} · 미수 잔액 <b>${plain(bal)}</b></div>`;
+  const list=L.length?`<table class="tight"><thead><tr><th>입금일</th><th>은행</th><th>분류 · 계정</th><th class="n">금액</th><th></th></tr></thead><tbody>${L.map(c=>`<tr><td>${esc(c.date)}</td><td>${esc(bankOf(c))}</td><td>${esc(c.cat)} · ${esc(c.account)}</td><td class="n">${money(+c.amount||0)}</td><td><button type="button" class="act" data-cashgo="${c.id}">경리자료 →</button></td></tr>`).join('')}
+    <tr><td><b>합계</b></td><td></td><td></td><td class="n"><b>${money(sumBy(L,x=>+x.amount||0))}</b></td><td></td></tr></tbody></table>`:'';
+  if(L.length&&bal<=0.5)return `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">부가세 환급 입금 내역</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
+    <div class="mbody" style="display:grid;gap:12px">${head}${list}<p class="note" style="margin:0">입금 취소를 누르면 이 환급 건으로 만든 경리자료 입금 전표가 모두 지워지고 다시 미수로 돌아갑니다.</p></div>
+    <footer><button type="button" class="btn danger" data-vrundo="${r.id}">입금 취소</button><button type="button" class="btn primary" data-close="1">닫기</button></footer></div></div>`;
+  const bn=bankNames('MXN').length?bankNames('MXN'):bankNames();
+  return `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><form data-vrpayf="${r.id}"><header><h3 id="mt">부가세 환급 입금 완료 처리</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
+    <div class="mbody" style="display:grid;gap:14px">${head}${L.length?`<div><div class="muted" style="font-size:12px;margin-bottom:4px">이미 받은 입금</div>${list}</div>`:''}
+      <div class="form"><label>입금일<input type="date" name="vdate" value="${TODAY}" required></label><label>입금 은행<select name="vbank" required>${bn.map(n=>`<option${n===bankFor('MXN')?' selected':''}>${esc(n)}</option>`).join('')}</select></label>
+        <label>환급 원금<input type="number" step="any" min="0" name="vprin" value="${bal>0?bal:0}" required></label><label>이자 (Intereses)<input type="number" step="any" min="0" name="vint" value="0"></label>
+        <label>물가조정 (Actualización)<input type="number" step="any" min="0" name="vact" value="0"></label>
+        <div class="vatcalc" data-vrcalc="1" aria-live="polite" style="grid-column:1/-1"><span>입금 합계 (통장 입금액)</span><b>${plain(bal>0?bal:0)}</b></div></div>
+      <p class="note" style="margin:0">확인하면 경리자료에 입금 전표가 만들어집니다. 원금은 세금납부 · 부가세 환급(이 달 미수금 상계), 이자는 영업외수익 · 이자수익, 물가조정은 영업외수익 · 잡이익입니다. 거래처는 SAT입니다.</p></div>
+    <footer><button type="button" class="btn" data-close="1">취소</button><button type="submit" class="btn primary">입금 확인</button></footer></form></div></div>`}
+document.addEventListener('input',e=>{const F=e.target.form;if(!F||!F.dataset.vrpayf)return;const o=F.querySelector('[data-vrcalc] b'),v=n=>pnum(F.querySelector(`[name="${n}"]`).value)||0;if(o)o.textContent=plain(r2(v('vprin')+v('vint')+v('vact')))});
+function vrPaySubmit(f){const r=(DB.vatref||[]).find(x=>x.id===f.dataset.vrpayf);if(!r)return;const g=n=>f.querySelector(`[name="${n}"]`).value,date=g('vdate');if(!validD(date)){toast('입금일을 확인해 주세요');return}
+  const bank=g('vbank')||bankFor('MXN'),v=n=>r2(pnum(g(n))||0),P=v('vprin'),I=v('vint'),X=v('vact'),tag=`${r.ym||''} 부가세 환급`;
+  const base={date,bank,type:'입금',party:'SAT',cur:'MXN',iva:'면세',factura:'미발행',uuid:'',vrId:r.id,vatYm:r.ym||''};
+  const rows=[['세금납부','부가세 환급',`${tag} 원금`,P],['영업외수익','이자수익',`${tag} 이자 (Intereses)`,I],['영업외수익','잡이익',`${tag} 물가조정 (Actualización)`,X]].filter(x=>x[3]>0.004);
+  if(!rows.length){toast('입금 금액이 없습니다');return}
+  rows.reverse().forEach(([c,a,m,x])=>DB.cash.unshift(Object.assign({id:uid(),cat:c,account:a,memo:m,amount:x,sub:x},base)));UI.lastBank=bank;
+  flashId=r.id;save();closeModal();renderMain();toast(`${bank} 입금 전표 ${rows.length}건을 만들었습니다 · 합계 ${plain(r2(P+I+X))} (원금 ${plain(P)}${I?` · 이자 ${plain(I)}`:''}${X?` · 물가조정 ${plain(X)}`:''})`,{label:'경리자료 보기',fn:()=>go('cash')})}
+
 const vrSt=r=>{const v=vrRecv(r),a=+r.amount||0;return a-v<=0.5?'완료':v>0.005?'부분 수령':'미수'};
 Object.assign(MODS,{vatref:{name:'부가세 환급 미수금',desc:'부가세 신고의 환급세액(Saldo a favor)을 미수금으로 관리합니다. 경리자료에 "세금납부 · 부가세 환급"으로 입금하면 오래된 신고분부터 수령 처리되고, 환급 이자는 영업외수익으로 따로 봅니다',
   data:'vatref',dated:false,noImport:1,toolbar:()=>'',
   cols:[C('ym','대상 월 (YYYY-MM)','text'),C('date','신고·신청일','date'),C('amount','환급 신청액 (MXN)','money',{sum:1}),C('recv','수령 원금','money',{sum:1,calc:r=>vrRecv(r)}),C('bal','미수 잔액','money',{sum:1,calc:r=>(+r.amount||0)-vrRecv(r)}),
-    C('st','상태','calc',{pill:1,calc:r=>vrSt(r)}),C('folio','신청 번호 (Folio)','text',{opt:1}),C('memo','메모','text',{wide:1,opt:1})],
+    C('st','상태','calc',{pill:1,calc:r=>vrSt(r)}),C('pay','입금','text',{calc:r=>vrSt(r)==='완료'?'입금 완료':'',view:r=>vrSt(r)==='완료'?`<button type="button" class="stpill" data-vrpay="${r.id}" title="눌러서 입금 내역 보기·취소">${pill('입금 완료')}</button>`:`<button class="act settle" data-vrpay="${r.id}" title="원금·이자를 나눠 경리자료에 입금 전표를 만듭니다">입금완료</button>`}),C('folio','신청 번호 (Folio)','text',{opt:1}),C('memo','메모','text',{wide:1,opt:1})],
   blank:p=>({ym:TODAY.slice(0,7),date:TODAY,amount:0,folio:'',memo:''}),
   dash:p=>{const e=minS(p.end,TODAY),R=vrCash(e),I=vrSatInc(e);return kpiHTML([kv('부가세 환급 미수 잔액',money(vrRecvAt(e)),e+' 기준','warn','vatref'),kv('환급 원금 수령',money(sumBy(R,M('amount'))),R.length+'건'),kv('환급 이자·물가조정 (영업외수익)',money(sumBy(I,M('amount'))),I.length+'건','good')])},
   after:p=>{const R=vrCash('9999-12-31'),I=vrSatInc('9999-12-31'),X=vrAlloc('9999-12-31').extra,L=[...R.map(c=>['원금 (미수금 상계)',c]),...I.map(c=>[c.account==='이자수익'?'이자 (영업외수익 · 이자수익)':'물가조정 등 (영업외수익 · '+(c.account||'')+')',c])].sort((a,b)=>a[1].date<b[1].date?-1:1);
@@ -4832,6 +4859,7 @@ function renderModal(){
   if(modal&&modal.type==='fsd'){host.innerHTML=fsdModal(modal.k);return}
   if(modal&&modal.type==='fdx'){host.innerHTML=fdxModal();return}
   if(modal&&modal.type==='pedpay'){host.innerHTML=pedPayModal();return}
+  if(modal&&modal.type==='vrpay'){host.innerHTML=vrPayModal();return}
   if(modal&&modal.type==='ptpay'){host.innerHTML=ptPayModal();return}
   if(modal&&modal.type==='ptview'){host.innerHTML=ptViewModal();return}
   if(modal&&modal.type==='dup'){host.innerHTML=dupModal();return}
@@ -5755,7 +5783,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261201-155053';let VER_NEW=false;
+const APP_VER='20261201-155713';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -5959,6 +5987,8 @@ document.addEventListener('click',e=>{
   if(d.krwadd){const S=DB.settings,F=S.krwFix=S.krwFix||JSON.parse(JSON.stringify(KRW_FIX0)),ys=Object.keys(F).map(Number),y=String(ys.length?Math.max(...ys)+1:THIS_YEAR);F[y]={usd:'',mxn:''};save();renderMain();return}
   if(d.krwdel){const S=DB.settings,F=S.krwFix=S.krwFix||JSON.parse(JSON.stringify(KRW_FIX0));delete F[d.krwdel];save();renderMain();return}
   if(d.pedpay){modal={type:'pedpay',id:d.pedpay};renderModal();return}
+  if(d.vrpay){modal={type:'vrpay',id:d.vrpay};renderModal();return}
+  if(d.vrundo){const n=DB.cash.length;DB.cash=DB.cash.filter(c=>c.vrId!==d.vrundo);flashId=d.vrundo;save();closeModal();renderMain();toast(`입금을 취소했습니다 · 경리자료 전표 ${n-DB.cash.length}건 삭제`);return}
   if(d.ptpay){const ks=[...selOf('paytax')].filter(k=>PTROWS.has(k));if(!ks.length){toast('지급할 줄을 먼저 체크해 주세요');return}const done=ks.filter(k=>ptBatchOf(k));if(done.length){toast(`이미 지급 완료된 줄 ${done.length}건이 있습니다. 체크를 풀고 다시 눌러 주세요`);return}modal={type:'ptpay',keys:ks};renderModal();return}
   if(d.ptview){modal={type:'ptview',id:d.ptview};renderModal();return}
   if(d.ptundo){const id=d.ptundo,B=(DB.ptBatch||{})[id];if(!B)return;const n=DB.cash.length;DB.cash=DB.cash.filter(c=>!(c.linkMod==='paytax'&&c.link===id));if(B.adopt){DB.ptAutoOff=DB.ptAutoOff||{};(B.keys||[]).forEach(x=>DB.ptAutoOff[String(x).slice(0,7)]=1)}const k=n-DB.cash.length;(B.keys||[]).forEach(x=>{if((DB.ptPay||{})[x]===id)delete DB.ptPay[x]});delete DB.ptBatch[id];save();closeModal();renderMain();toast(`지급 완료를 취소했습니다${k?` · 경리자료 전표 ${k}건 삭제`:''}`);return}
@@ -6176,6 +6206,7 @@ document.addEventListener('submit',e=>{
         .forEach(([party,account,memo,v,ex])=>{DB.cash.unshift(Object.assign({id:uid(),party,account,memo,amount:r2(v),sub:r2(v)},base,ex));made++});UI.lastBank=bank}
     selOf('paytax').clear();save();closeModal();renderMain();toast(nc?`지급 완료로 표시했습니다 (${date}, 경리자료 전표 없음)`:`지급 완료 처리했고 경리자료에 ${bank} 출금 전표 ${made}건을 만들었습니다`,nc?undefined:{label:'경리자료 보기',fn:()=>go('cash')});return;
   }
+  if(f.dataset.vrpayf){vrPaySubmit(f);return}
   if(f.dataset.pedpayf){
     const r=DB.ped.find(x=>x.id===f.dataset.pedpayf);if(!r)return;const date=f.querySelector('[name="sdate"]').value;if(!validD(date)){toast('지급일을 확인해 주세요');return}
     const nc=f.querySelector('[name="snocash"]');if(nc&&nc.checked){r.pay={date,nocash:1};flashId=r.id;save();closeModal();renderMain();toast(`지급 완료로 표시했습니다 (${date}, 운영 시작 전 지급 · 경리자료 전표 없음)`);return}
