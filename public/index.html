@@ -778,9 +778,12 @@ const pct=v=>isFinite(v)?(v*100).toFixed(1)+'%':'–';
 const uid=()=>'r'+Math.random().toString(36).slice(2,10);
 const pad3=n=>String(n).padStart(3,'0');
 // 급여지급내역(payroll)은 양이 많아 브라우저 저장 한도(약 5MB)를 넘으므로 IndexedDB에 따로 저장. localStorage에는 payroll:[] + payIdb:1만 둠
-let PAY_OK=true,payT=null;const payPut=v=>bkIDB('readwrite',st=>st.put(v,'payroll'));
+let PAY_OK=true,payT=null,PAY_FP=null;const payPut=v=>(PAY_FP=payFp(v),bkIDB('readwrite',st=>st.put(v,'payroll')));
+// 급여 1만 건 이상을 저장할 때마다 다시 쓰면 느려서, 내용 지문이 같으면 건너뜀
+const PAY_FK=['id','date','emp','code','dept','cdept','ptype','per','pyear','from','to','days','cur','daily','sueldo','ot','bonus','isr','imss','infon','oded','imssPat','rcv','infPat','isn','src','isNew','newChk'];
+function payFp(L){let h=2166136261>>>0;for(const r of L||[]){if(!r)continue;for(const k of PAY_FK){const v=r[k];const t=v==null?'':String(v);for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)>>>0}h^=31;h=Math.imul(h,16777619)>>>0}}return (L?L.length:0)+':'+h}
 const LS={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{let t;
-  if(k===KEY&&v&&Array.isArray(v.payroll)){if(v!==DB||PAY_OK){const pr=v.payroll;clearTimeout(payT);payT=setTimeout(()=>payPut(pr),400)}t=JSON.stringify(Object.assign({},v,{payroll:[],payIdb:1}))}else t=JSON.stringify(v);
+  if(k===KEY&&v&&Array.isArray(v.payroll)){if(v!==DB||PAY_OK){const pr=v.payroll;clearTimeout(payT);payT=setTimeout(()=>{if(payFp(pr)!==PAY_FP)payPut(pr)},400)}t=JSON.stringify(Object.assign({},v,{payroll:[],payIdb:1}))}else t=JSON.stringify(v);
   localStorage.setItem(k,t);return true}catch(e){return false}}};
 const TODAY_D=new Date();TODAY_D.setHours(0,0,0,0);
 const TODAY=ds(TODAY_D), THIS_YEAR=TODAY_D.getFullYear();
@@ -852,10 +855,10 @@ const ACCOUNTS={
   '세금납부':['부가세 납부','법인세 납부','원천세 납부'],
   '부가세대급금':['수입 부가세','부가세대급금'],
   '보통예금':['계좌 이체','예금 입금','예금 인출'],
-  '영업외수익':['이자수익','외환차익','임대료수익','유형자산처분이익','잡이익'],
+  '영업외수익':['이자수익','외환차익','임대료수익','유형자산처분이익','스크랩 판매','잡이익'],
   '영업외비용':['외환차손','유형자산처분손실','기부금','잡손실','이자비용'],
-  '유동부채':['단기차입금','예수금']};
-const NOVAT_ACC=['차입금 입금','원금 상환','단기차입금','예수금','수입 부가세','부가세대급금'];
+  '유동부채':['단기차입금','예수금','사회보험료 납부','급여세 납부']};
+const NOVAT_ACC=['차입금 입금','원금 상환','단기차입금','예수금','사회보험료 납부','급여세 납부','수입 부가세','부가세대급금'];
 const CATS4=['자산매입','제조비용','판관비용','차입금'];
 const PTYPES=['주급','14 급여','월급','특별'];
 const PER_PFX={'주급':'W','14 급여':'C','월급':'M','특별':'S'};
@@ -868,7 +871,7 @@ const VAC_TYPES=['연차휴가','반차','특별휴가 (유급)','무급휴가']
 const SEV_REASONS=['자진 퇴사 (Renuncia)','합의 퇴사 (Mutuo acuerdo)','해고 · 정당한 사유','해고 · 부당 (사유 없음)'];
 const VKINDS=['원자재','부자재','외주가공','설비·기타'], ISR_R=8, IMSS_R=2.5;
 // Mexican tax (simplified): IVA rates under LIVA, corporate ISR 30% under LISR art. 9
-const IVA_RATES={'16%':.16,'8%':.08,'0%':0,'면세':0}, FACT=['발행','미발행','수입(Pedimento)'], CIT=30, NONDED_BEN=0.53;
+const IVA_RATES={'16%':.16,'8%':.08,'0%':0,'면세':0}, FACT=['발행','미발행','수입(Pedimento)','인보이스(Invoice)'], CIT=30, NONDED_BEN=0.53;
 // payroll row for one employee; ISR/IMSS are placeholder rates the user corrects
 // placeholder employer rates (% of gross) for rows the app creates; Contpaq imports carry the real amounts
 const ER_RATES={imssPat:12,rcv:7,infPat:5,isn:3};
@@ -1190,7 +1193,7 @@ function seedGroup(D,r,withParentAP){
     D.ic.push({id:uid(),date:s25,seller:QRO,buyer:USA,item:'AB-100 반제품 수출',cur:'USD',amount:a2,settled:old?a2:0});
   }
 }
-function migrate(D){if((D.ver||1)<3)D=migrate3(D);if(D.ver<4){upgradeV4(D,rng(11));D.ver=4}if(D.ver<5){upgradeV5(D,rng(13),false);D.ver=5}if(D.ver<6){upgradeV6(D);D.ver=6}if(D.ver<7){upgradeV7(D,rng(17));D.ver=7}if(D.ver<8){upgradeV8(D,rng(19));D.ver=8}if(D.ver<9){upgradeV9(D);D.ver=9}if(D.ver<10){upgradeV10(D);D.ver=10}if(D.ver<11){upgradeV11(D);D.ver=11}if(D.ver<12){upgradeV12(D);D.ver=12}if(D.ver<13){upgradeV13(D);D.ver=13}if(D.ver<14){upgradeV14(D);D.ver=14}if(D.ver<15){upgradeV15(D);D.ver=15}if(D.ver<16){upgradeV16(D);D.ver=16}if(D.ver<17){(D.production||[]).forEach(x=>{if(x.pn!=null)return;const[pn,it]=splitProd(x.product);Object.assign(x,{plant:'YSM',pn,item:it,spec:'',model:'',cat:'',amount:0})});D.ver=17}(D.ap||[]).forEach(r=>{if((r.iva==='0%'||r.iva==='면세')&&+r.ivaAmt&&+r.sub){r.ivaAmt=0;r.amount=Math.round(((+r.sub||0)-(+r.disc||0)-(+r.ivaRet||0)-(+r.isrRet||0))*100)/100}});if(!Array.isArray(D.ped))D.ped=[];if(!Array.isArray(D.hc))D.hc=[];(D.payroll||[]).forEach(r=>{if(r.ptype==='2주급')r.ptype='14 급여'});return D}
+function migrate(D){if((D.ver||1)<3)D=migrate3(D);if(D.ver<4){upgradeV4(D,rng(11));D.ver=4}if(D.ver<5){upgradeV5(D,rng(13),false);D.ver=5}if(D.ver<6){upgradeV6(D);D.ver=6}if(D.ver<7){upgradeV7(D,rng(17));D.ver=7}if(D.ver<8){upgradeV8(D,rng(19));D.ver=8}if(D.ver<9){upgradeV9(D);D.ver=9}if(D.ver<10){upgradeV10(D);D.ver=10}if(D.ver<11){upgradeV11(D);D.ver=11}if(D.ver<12){upgradeV12(D);D.ver=12}if(D.ver<13){upgradeV13(D);D.ver=13}if(D.ver<14){upgradeV14(D);D.ver=14}if(D.ver<15){upgradeV15(D);D.ver=15}if(D.ver<16){upgradeV16(D);D.ver=16}if(D.ver<17){(D.production||[]).forEach(x=>{if(x.pn!=null)return;const[pn,it]=splitProd(x.product);Object.assign(x,{plant:'YSM',pn,item:it,spec:'',model:'',cat:'',amount:0})});D.ver=17}(D.ap||[]).forEach(r=>{if((r.iva==='0%'||r.iva==='면세')&&+r.ivaAmt&&+r.sub){r.ivaAmt=0;r.amount=Math.round(((+r.sub||0)-(+r.disc||0)-(+r.ivaRet||0)-(+r.isrRet||0))*100)/100}});if(!Array.isArray(D.ped))D.ped=[];if(!Array.isArray(D.hc))D.hc=[];(D.cash||[]).forEach(r=>{if(r.type==='출금'&&['제조비용','판관비용'].includes(r.cat)&&['복리후생비','세금과공과','법정복리비'].includes(r.account)&&/IMSS|INFO\w*NAVIT/i.test(r.party||'')&&/INFO\w*NAVIT|\bSUA\b|CUOTA|OBRERO|PATRONAL|BIMESTR/i.test((r.memo||'')+' '+(r.item||''))){r.cat='유동부채';r.account='사회보험료 납부'}if(r.type==='출금'&&['제조비용','판관비용'].includes(r.cat)&&r.account==='세금과공과'&&/TESORERIA|FINANZAS/i.test(r.party||'')&&/고용세|급여세|\bISN\b|N[OÓ]MINA|REMUNERACI/i.test((r.memo||'')+' '+(r.item||''))){r.cat='유동부채';r.account='급여세 납부'}});(D.payroll||[]).forEach(r=>{if(r.ptype==='2주급')r.ptype='14 급여'});return D}
 function migrate3(D){
   if(D.ver>=3)return D;
   if(D.ver===2){D.settings.openRM=D.settings.openRM||2500000;seedGroup(D,rng(7),false);D.ver=3;return D}
@@ -1278,6 +1281,8 @@ const advUsedOf=a=>DB.ap.reduce((s,r)=>s+(r.advUse||[]).filter(x=>x.id===a.id).r
 const advLeft=a=>Math.round(((+a.amount||0)-advUsedOf(a))*100)/100;
 const rowFx=r=>+r.amount?mx(r,'amount')/(+r.amount):rate(r.cur);
 // 선지급 건의 잔액 = Factura에 적용한 금액 − 선지급액 (아직 물건·Factura를 못 받은 만큼 − 로 표시, 다 적용되면 0)
+// 선급금 줄의 아직 지급하지 않은 금액 (행 통화). 이 금액만큼 지급 완료(출금 계좌 선택) 가능
+const advToPay=r=>Math.max(0,Math.round(((+r.amount||0)-(+r.paid||0))*100)/100);
 const apBal=r=>isAdv(r)?(advUsedOf(r)-(+r.paid||0))*rowFx(r):+r.amount<0&&(apCnTarget(r)||r.cnDone)?0:mx(r,'amount')-mx(r,'paid')-advOn(r)*rowFx(r)-apCreditN(r)*rate(r.cur);
 // Credit Note: 음수 외상매출 건에 적용 Factura(cnFor = 같은 고객사·통화의 Factura 번호)를 고르면 그 Factura 잔액에서 빠지고, Credit Note 자체 잔액은 0
 var CNIX=null,CNDB=null;const cnU=u=>String(u||'').trim().toUpperCase();const cnNm=c=>String(c||'').trim().replace(/\s+/g,' ').toLowerCase();
@@ -1285,20 +1290,33 @@ var CNIX=null,CNDB=null;const cnU=u=>String(u||'').trim().toUpperCase();const cn
 const cnParty=md=>md==='ap'?'vendor':'customer';
 function cnIndex(md='ar'){if(!CNIX||CNDB!==DB){CNIX={};CNDB=DB}if(CNIX[md])return CNIX[md];const P=cnParty(md),D=DB[md]||[],T=new Map(),C=new Map(),key=(c,cur,f)=>cnNm(c)+'|'+(cur||'MXN')+'|'+String(f||'').trim().toLowerCase();
   const U=new Map();D.forEach(r=>{if(!(+r.amount>0))return;if(String(r.folio||'').trim())T.set(key(r[P],r.cur,r.folio),r);const u=cnU(r.uuid);if(u)U.set(u,r)});
-  const tgt=new Map();D.forEach(r=>{if(!(+r.amount<0))return;let t=String(r.cnFor||'').trim()?T.get(key(r[P],r.cur,r.cnFor)):null;
-    if(!t){const u=U.get(cnU(r.cnUuid))||(md==='ar'?U.get(cnU(r.uuid)):null);if(u&&(u.cur||'MXN')===(r.cur||'MXN'))t=u}if(!t)return;tgt.set(r.id,t);C.set(t.id,(C.get(t.id)||0)-(+r.amount||0))});
-  return CNIX[md]={tgt,C}}
+  const tgt=new Map(),L=new Map();D.forEach(r=>{if(!(+r.amount<0))return;let t=String(r.cnFor||'').trim()?T.get(key(r[P],r.cur,r.cnFor)):null;
+    if(!t){const u=U.get(cnU(r.cnUuid))||(md==='ar'?U.get(cnU(r.uuid)):null);if(u&&(u.cur||'MXN')===(r.cur||'MXN'))t=u}if(!t)return;tgt.set(r.id,t);C.set(t.id,(C.get(t.id)||0)-(+r.amount||0));if(!L.has(t.id))L.set(t.id,[]);L.get(t.id).push({date:r.date,amt:-(+r.amount||0)})});
+  return CNIX[md]={tgt,C,L}}
 const cnTarget=r=>cnIndex().tgt.get(r.id)||null, arCreditN=r=>cnIndex().C.get(r.id)||0;
 const apCnTarget=r=>cnIndex('ap').tgt.get(r.id)||null, apCreditN=r=>cnIndex('ap').C.get(r.id)||0;
 const cnTgtOf=(md,r)=>md==='ap'?apCnTarget(r):cnTarget(r);
+// 날짜 기준 잔액 (재무상태표): 연결된 경리자료·운영 전 정산(preSettle)은 그 날짜에, 날짜를 모르는 정산분은 Factura 날짜에 정산된 것으로 봄. 오늘 기준이면 지금 잔액과 같음
+// 정산 순서: 연결된 경리자료(날짜순) → 운영 전 정산 표시(preSettle) → 날짜 모르는 나머지(Factura 날짜). 합계는 정산액(paid·received)을 넘지 않음
+function settleEv(r,k,md){const tot=+r[k]||0;if(!(tot>0))return [];let left=tot;const o=[];
+  cashByLink(r.id).filter(c=>c.linkMod===md&&validD(c.date)).sort((a,b)=>a.date<b.date?-1:1).forEach(c=>{const v=Math.min(left,Math.max(0,+c.amount||0));if(v>0){o.push({date:maxS(c.date,r.date),cdate:c.date,amt:v,cid:c.id,kind:'cash'});left-=v}});
+  (r.preSettle||[]).filter(x=>validD(x.date)).sort((a,b)=>a.date<b.date?-1:1).forEach(x=>{const v=Math.min(left,Math.max(0,+x.amt||0));if(v>0){o.push({date:maxS(x.date,r.date),amt:v,kind:'pre'});left-=v}});
+  if(left>0.005)o.push({date:r.date,amt:left,kind:'rest'});return o}
+const settledAt=(r,k,md,end)=>sumBy(settleEv(r,k,md).filter(x=>x.date<=end),x=>x.amt);
+const cnAt=(md,r,end)=>sumBy((cnIndex(md).L.get(r.id)||[]).filter(x=>x.date<=end),x=>x.amt);
+const advUsedAt=(a,end)=>DB.ap.reduce((s,r)=>r.date<=end?s+(r.advUse||[]).filter(x=>x.id===a.id).reduce((t,x)=>t+(+x.amt||0),0):s,0);
+const arBalAt=(r,end)=>+r.amount<0&&(cnTarget(r)||r.cnDone)?0:((+r.amount||0)-settledAt(r,'received','ar',end)-(+r.fee>0&&arFeeDate(r)<=end?+r.fee:0)-cnAt('ar',r,end))*rate(r.cur);
+const apBalAt=(r,end)=>isAdv(r)?(advUsedAt(r,end)-settledAt(r,'paid','ap',end))*rowFx(r):+r.amount<0&&(apCnTarget(r)||r.cnDone)?0:mx(r,'amount')-settledAt(r,'paid','ap',end)*rate(r.cur)-advOn(r)*rowFx(r)-cnAt('ap',r,end)*rate(r.cur);
+const loanBalAt=(r,end)=>{if(!validD(r.date)||r.date>end)return 0;const R=rate(r.cur),P=(r.pays||[]).filter(x=>x.kind==='원금'&&validD(x.date)),rest=Math.max(0,(+r.repaid||0)-sumBy(P,x=>+x.amount||0));return ((+r.principal||0)-sumBy(P.filter(x=>x.date<=end),x=>+x.amount||0)-rest)*R};
 const arBal=r=>+r.amount<0&&(cnTarget(r)||r.cnDone)?0:mx(r,'amount')-mx(r,'received')-mx(r,'fee')-arCreditN(r)*rate(r.cur);
 // 송금수수료(기타): 외상매출 입금 때 수수료·작은 차이로 덜 들어온 금액. 수금액 + 송금수수료 = 정리된 채권, 영업외비용(잡손실)로 처리
 const arFeeDate=r=>validD(r.feeDate)?r.feeDate:(cashByLink(r.id).filter(c=>c.linkMod==='ar').map(c=>c.date).sort().pop()||r.due||r.date);
 const dueStatus=(bal,due)=>bal<=0.5?'완료':(validD(due)&&due<TODAY?'연체':'진행');
 const assetEnd=r=>validD(r.acq)?ds(addD(pd(r.acq),Math.round((+r.life||1)*365)-1)):'';
 const assetPerDay=r=>mx(r,'cost')/((+r.life||1)*365);
-const assetDep=(r,p)=>assetPerDay(r)*overlap(r.acq,assetEnd(r),p.start,p.end);
 const assetAccum=(r,e)=>validD(r.acq)&&r.acq<=e?Math.min(mx(r,'cost'),assetPerDay(r)*(diffD(r.acq,e)+1)):0;
+// 기간 감가 = 기말 누계 − 기초 누계 (내용연수 끝 달에 취득가액을 넘지 않게)
+const assetDep=(r,p)=>validD(p.start)&&validD(p.end)?Math.max(0,assetAccum(r,p.end)-assetAccum(r,ds(addD(pd(p.start),-1)))):0;
 const loanBal=r=>mx(r,'principal')-mx(r,'repaid');
 const loanInt=(r,p)=>loanBal(r)*(+r.rate||0)/100/365*overlap(r.date,r.due,p.start,p.end);
 // 미지급 이자: 남은 잔액을 만기까지 갚는 동안 낼 이자 총액. 마지막 이자 지급일부터 매월 같은 날 원금을 (최근 원금 상환액만큼) 갚는다고 보고,
@@ -1398,7 +1416,7 @@ function payableYTD(e,end){
 }
 // manufacturing cost statement (same layout as the IS sheet's 제조원가명세서)
 const MFG_DEPTS=['생산','품질','생기','생관','금형 보전','물류'], SGA_DEPTS=['법인장','구매/영업','영업','관리'], MFG_EXP=['전력비','가스수도료','수선비','외주가공비','소모품비','복리후생비','차량유지비','운반비','임차료','보험료','세금과공과','여비교통비','통신비','지급수수료','교육훈련비','도서인쇄비','광고선전비','클레임비용'];
-const isMfgAsset=r=>['기계장치','공구기구','건물'].includes(r.cat);
+const isMfgAsset=r=>['기계장치','공구기구','건물','임차자산 개선'].includes(r.cat);
 // 원·부재료 매입: 입고현황이 있는 달은 입고현황, 입고현황이 없는 달은 외상매입·경리자료의 원재료비/부재료비 (부가세 제외)
 const RM_ACC=['원재료비','부재료비'];let INBM=null,INBS=null;
 const rmApMode=d=>{if(INBS!==DB.inbound||!INBM){INBS=DB.inbound;INBM=new Set(DB.inbound.filter(r=>validD(r.date)).map(r=>r.date.slice(0,7)))}return validD(d)&&!INBM.has(d.slice(0,7))};
@@ -1429,19 +1447,71 @@ const expAmt=r=>mx(r,'amount')+((+r.ivaRet||0)+(+r.isrRet||0))*rate(r.cur)-(hasC
 const isRefund=r=>r.type==='입금'&&(r.cat==='제조비용'||r.cat==='판관비용');
 // Contpaq 급여(주급·14일)를 경리자료에서 지급한 전표 (거래처 LISTA DE RAYA, 한국인 급여 제외): 급여지급내역에 그 기간 급여가 있으면 비용은 급여지급내역으로 잡고 이 전표는 지급만으로 봄
 let PAYMAX=null;const payMax=()=>{if(PAYMAX===null)PAYMAX=(DB.payroll||[]).reduce((a,r)=>r.src==='Contpaq'&&r.date>a?r.date:a,'');return PAYMAX};
-const isPayCash=r=>r.cat==='제조비용'&&r.account==='노무비'&&/LISTA DE RAYA/i.test(r.party||'')&&!/한국인/.test(r.memo||'')&&!!payMax()&&r.date<=addDs(payMax(),21);
-const expBy=(cat,acc,p)=>sumBy(DB.ap.filter(r=>!isAdv(r)&&r.cat===cat&&r.account===acc&&inP(r,p)),expAmt)+sumBy(DB.cash.filter(r=>r.type==='출금'&&r.cat===cat&&r.account===acc&&inP(r,p)&&!isPayCash(r)),expAmt)-sumBy(DB.cash.filter(r=>r.type==='입금'&&r.cat===cat&&r.account===acc&&inP(r,p)),expAmt);
+const isPayCash0=r=>r.cat==='제조비용'&&r.account==='노무비'&&/LISTA DE RAYA/i.test(r.party||'')&&!/한국인/.test(r.memo||'')&&!!payMax()&&r.date<=addDs(payMax(),21);
+// 퇴직정산(finiquito): 작업폴더 YSM 자료함\\퇴직정산의 CALCULO MANUAL FINIQUITO·recibo를 Claude가 사람별로 넣음. DB.finiq = [{date 지급일,no,name,dept 생산|관리,perc 지급 합계,isr,imss,fe 저축기금 근로자분,neto 실지급}]
+// 비용 = 지급 합계 − 저축기금 근로자분(그동안 급여에서 공제해 둔 근로자 돈을 돌려준 것), ISR·IMSS 공제분은 예수금. 같은 날 경리자료의 FINIQUITO·퇴직정산 출금은 지급만으로 봄
+const finiqRows=()=>Array.isArray(DB.finiq)?DB.finiq.filter(r=>r&&validD(r.date)):[];
+const finiqExp=r=>(+r.perc||0)-(+r.fe||0),finiqWh=r=>(+r.isr||0)+(+r.imss||0);
+const finiqBy=(dept,p)=>sumBy(finiqRows().filter(r=>(r.dept||'생산')===dept&&inP(r,p)),finiqExp);
+const isFinCash=r=>r.type==='출금'&&((r.cat==='제조비용'&&r.account==='노무비')||(r.cat==='판관비용'&&r.account==='퇴직급여'))&&/FINIQUITO|퇴사자\s*정산|퇴직\s*정산/i.test((r.party||'')+' '+(r.memo||''))&&finiqRows().some(f=>f.date===r.date&&((f.dept||'생산')==='관리')===(r.cat==='판관비용'));
+const isPayCash=r=>isPayCash0(r)||isFinCash(r);
+// 급여 예수금·회사부담금 (결산): 급여지급내역의 ISR·IMSS 근로자분·Infonavit 대출 공제는 예수금, IMSS 사업주분·RCV·Infonavit 5%는 미지급 사회보험료(회사부담금)로 쌓고,
+// IMSS/INFONAVIT 납부(경리자료 유동부채 · 사회보험료 납부)는 비용이 아니라 이 두 부채를 갚는 것으로 봄. 운영 시작 전달 급여부터 쌓음 (그 전 급여는 이미 납부된 것으로 봄)
+const payAccFrom=()=>{const o=OP_START(),d=new Date(+o.slice(0,4),+o.slice(5,7)-2,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-01'};
+const PAY_WH=r=>mx(r,'isr')+mx(r,'imss')+mx(r,'infon'),PAY_SS=r=>mx(r,'imssPat')+mx(r,'rcv')+mx(r,'infPat');
+// 시작 달이 짝수 달이면(2개월 단위 RCV·Infonavit) 앞 달 급여의 RCV·Infonavit 몫도 같은 납부로 나가므로 함께 쌓음
+const payAccPrev=()=>{const f=payAccFrom();if(+f.slice(5,7)%2)return null;const d=new Date(+f.slice(0,4),+f.slice(5,7)-2,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-01'};
+// IMSS·INFONAVIT 확정 금액 (작업폴더 YSM 자료함\\의료보험의 cédula 파일을 Claude가 부서별로 묶어 넣음): DB.sscedula['YYYY-MM|imss'|'YYYY-MM|inf'] = {ym,kind,file,total,rows:[{dept,n,imss,cyvo,imssPat,rcv,infPat,infon}]}
+// imss = 그 달 IMSS 근로자분·사업주분, inf = 그 달로 끝나는 2개월분 RCV(Retiro+CyV 사업주, CyV 근로자는 cyvo)·Infonavit 5%·대출 상환. cédula가 있는 달은 그 항목을 급여지급내역 대신 cédula 금액으로 씀
+const CED_IN={imss:['imss','imssPat'],inf:['rcv','infPat','infon']};
+function cedCov(){const o={};Object.values(DB.sscedula||{}).forEach(c=>{if(!c||!c.ym||!CED_IN[c.kind])return;const ys=c.kind==='inf'?[c.ym,ymAdd(c.ym,-1)]:[c.ym];ys.forEach(y=>{(o[y]=o[y]||new Set());CED_IN[c.kind].forEach(f=>o[y].add(f))})});return o}
+const cvx=(CV,d,f)=>{const S=CV[String(d||'').slice(0,7)];return !!(S&&S.has(f))};
+const ymEnd=ym=>ds(new Date(+ym.slice(0,4),+ym.slice(5,7),0));
+function cedRows(p){const o=[];Object.values(DB.sscedula||{}).forEach(c=>{if(!c||!c.ym||!CED_IN[c.kind])return;const date=ymEnd(c.ym);if(p&&!(date>=p.start&&date<=p.end))return;(c.rows||[]).forEach(x=>o.push({ym:c.ym,kind:c.kind,date,dept:x.dept||'부서 없음',n:+x.n||0,imss:(+x.imss||0)+(+x.cyvo||0),imssPat:+x.imssPat||0,rcv:+x.rcv||0,infPat:+x.infPat||0,infon:+x.infon||0,isr:0,isn:0}))});return o}
+const payERm=(r,CV)=>(cvx(CV,r.date,'imssPat')?0:mx(r,'imssPat'))+(cvx(CV,r.date,'rcv')?0:mx(r,'rcv'))+(cvx(CV,r.date,'infPat')?0:mx(r,'infPat'))+mx(r,'isn');
+const cedER=x=>x.imssPat+x.rcv+x.infPat;
+// ISR·ISN은 급여를 실제 지급한 달에 신고·납부함 (SAT 신고서·ISN 계산서 기준): 지급일 = 급여 기간 끝 + 5일 (주급 W44 10/25 → 10/30, 월급 M10 9/30 → 10/9 지급분이 10월 신고)
+const PAY_LAG=5,payDt=r=>addDs(r.date,PAY_LAG),payYm=r=>payDt(r).slice(0,7);
+// 세금 신고 확정액 (작업폴더 YSM 자료함\\ISR, ISN, IVA 파일): DB.taxdecl[YYYY-MM] = {isrSal 급여 ISR, isrHon 용역 ISR 원천, ivaRet IVA 원천, isn 급여세, file}
+// 신고가 있는 달은 급여 ISR·ISN을 신고액으로 맞추고(부서별로는 급여 비율로 나눔), 급여 외 원천징수(용역 ISR·IVA Ret)도 예수금으로 쌓음. 신고가 없는 달은 외상매입의 ISR·IVA Ret를 씀
+let TXC=null;
+function taxMon(){if(TXC)return TXC;const o={};(DB.payroll||[]).forEach(r=>{if(!validD(r.date))return;const y=payYm(r),x=o[y]=o[y]||{isr:0,isn:0,ap:0};x.isr+=mx(r,'isr');x.isn+=mx(r,'isn')});
+  finiqRows().forEach(r=>{const y=r.date.slice(0,7),x=o[y]=o[y]||{isr:0,isn:0,ap:0};x.isr+=+r.isr||0});
+  (DB.ap||[]).forEach(r=>{if(!validD(r.date))return;const v=((+r.ivaRet||0)+(+r.isrRet||0))*rate(r.cur||'MXN');if(!v)return;const y=r.date.slice(0,7),x=o[y]=o[y]||{isr:0,isn:0,ap:0};x.ap+=v});
+  Object.keys(o).forEach(y=>{const x=o[y],D=(DB.taxdecl||{})[y];x.decl=D||null;x.isrF=D&&D.isrSal!=null&&x.isr?(+D.isrSal)/x.isr:1;x.isnF=D&&D.isn!=null&&x.isn?(+D.isn)/x.isn:1;
+    x.isrAdj=D&&D.isrSal!=null?(+D.isrSal)-x.isr:0;x.isnAdj=D&&D.isn!=null?(+D.isn)-x.isn:0;x.other=D&&(D.isrHon!=null||D.ivaRet!=null)?(+D.isrHon||0)+(+D.ivaRet||0):x.ap});
+  return TXC=o}
+// 신고 조정·급여 외 원천징수: 그 달 말일에 예수금·미지급 급여세로 쌓음 (운영 시작 전달부터)
+function taxAdjRows(){const f=payAccFrom().slice(0,7),T=taxMon();return Object.keys(T).filter(y=>y>=f).map(y=>({ym:y,date:ymEnd(y),isr:T[y].isrAdj,isn:T[y].isnAdj,other:T[y].other,decl:!!T[y].decl}))}
+function payAccOf(r,CV){const f=payAccFrom(),pf=payAccPrev(),d=r.date;if(!validD(d))return null;CV=CV||cedCov();const g=k=>cvx(CV,d,k)?0:mx(r,k),pd=payDt(r)>=f,isr=pd?mx(r,'isr'):0,isn=pd?mx(r,'isn'):0;
+  if(d>=f)return {wh:isr+g('imss')+g('infon'),ss:g('imssPat')+g('rcv')+g('infPat'),isr,isn};if(pf&&d>=pf)return {wh:isr+g('infon'),ss:g('rcv')+g('infPat'),isr,isn};if(pd)return {wh:isr,ss:0,isr,isn};return null}
+const isIsnPay=r=>r.cat==='유동부채'&&r.account==='급여세 납부';
+const isSSPay=r=>r.cat==='유동부채'&&r.account==='사회보험료 납부';
+const SS_MON={ENE:1,JAN:1,FEB:2,MAR:3,ABR:4,APR:4,MAY:5,JUN:6,JUL:7,AGO:8,AUG:8,SEP:9,OCT:10,NOV:11,DIC:12,DEC:12};
+// 납부 대상 월: 적요의 월 이름(OCT·OCTUBRE·10월) → 없으면 납부일 전달. 짝수 달(2개월 단위 RCV·Infonavit 납부 달)은 앞 달 RCV·Infonavit도 포함해 근로자분:회사부담 비율로 나눔
+function ssSplit(r){if(r.ssWh!=null)return {ym:r.ssYm||String(r.date||'').slice(0,7),wh:+r.ssWh||0,er:mx(r,'amount')-(+r.ssWh||0),W:0,E:0};const amt=mx(r,'amount'),t=String(r.memo||'')+' '+String(r.item||''),d=r.date||TODAY;let m=0;
+  const a=t.toUpperCase().match(/\b(ENE|JAN|FEB|MAR|ABR|APR|MAY|JUN|JUL|AGO|AUG|SEP|OCT|NOV|DIC|DEC)[A-Z]*\b/),b=t.match(/(\d{1,2})\s*월/);
+  if(a)m=SS_MON[a[1]];else if(b&&+b[1]>=1&&+b[1]<=12)m=+b[1];
+  let y=+d.slice(0,4);if(m){if(m>+d.slice(5,7))y--}else{const x=new Date(y,+d.slice(5,7)-2,1);y=x.getFullYear();m=x.getMonth()+1}
+  const ym=y+'-'+pad(m),pv=(()=>{const x=new Date(y,m-2,1);return x.getFullYear()+'-'+pad(x.getMonth()+1)})(),bi=m%2===0;
+  const CV=cedCov(),g=(q,f)=>cvx(CV,q.date,f)?0:mx(q,f);let W=0,E=0;(DB.payroll||[]).forEach(q=>{const k=String(q.date||'').slice(0,7);if(k===ym){W+=g(q,'imss')+g(q,'infon');E+=g(q,'imssPat')+g(q,'rcv')+g(q,'infPat')}else if(bi&&k===pv){W+=g(q,'infon');E+=g(q,'rcv')+g(q,'infPat')}});
+  cedRows().forEach(x=>{if(x.ym===ym){W+=x.imss+x.infon;E+=cedER(x)}});
+  const wh=W+E>0?Math.round(amt*W/(W+E)*100)/100:0;return {ym,wh,er:amt-wh,W,E}}
+function payLiab(end){const f=payAccFrom(),CV=cedCov(),pf0=payAccPrev()||f,P=(DB.payroll||[]).filter(r=>validD(r.date)&&r.date<=end).map(r=>payAccOf(r,CV)).filter(Boolean).concat(cedRows().filter(x=>x.date>=pf0&&x.date<=end).map(x=>({wh:x.imss+x.infon,ss:cedER(x)}))),S=DB.cash.filter(r=>isSSPay(r)&&r.type==='출금'&&validD(r.date)&&r.date>=f&&r.date<=end).map(ssSplit);
+  const I=DB.cash.filter(r=>isIsnPay(r)&&validD(r.date)&&r.date>=f&&r.date<=end),A=taxAdjRows().filter(x=>x.date<=end),adj=sumBy(A,x=>x.isr),oth=sumBy(A,x=>x.other),FQ=finiqRows().filter(r=>r.date>=f&&r.date<=end),fqI=sumBy(FQ,r=>+r.isr||0),fqW=sumBy(FQ,finiqWh);
+  return {isnAcc:sumBy(P,x=>x.isn||0)+sumBy(A,x=>x.isn),isnPaid:sumBy(I,r=>(r.type==='입금'?-1:1)*mx(r,'amount')),isrAcc:sumBy(P,x=>x.isr||0)+adj+fqI,othAcc:oth,whAcc:sumBy(P,x=>x.wh)+adj+oth+fqW,ssAcc:sumBy(P,x=>x.ss),whPaid:sumBy(S,x=>x.wh),ssPaid:sumBy(S,x=>x.er)}}
+const expBy=(cat,acc,p)=>(cat==='판관비용'&&acc==='퇴직급여'?finiqBy('관리',p):0)+sumBy(DB.ap.filter(r=>!isAdv(r)&&r.cat===cat&&r.account===acc&&inP(r,p)),expAmt)+sumBy(DB.cash.filter(r=>r.type==='출금'&&r.cat===cat&&r.account===acc&&inP(r,p)&&!isPayCash(r)),expAmt)-sumBy(DB.cash.filter(r=>r.type==='입금'&&r.cat===cat&&r.account===acc&&inP(r,p)),expAmt);
 // labor cost by department: payroll records (gross + employer contributions) when the period has any; otherwise daily wage × days
 function laborCost(depts,p){
   const all=(DB.payroll||[]).filter(r=>inP(r,p));
-  if(all.length){const rows=all.filter(r=>depts.includes(r.dept));return {wage:sumBy(rows,payGross),social:sumBy(rows,payER),src:'payroll'}}
+  if(all.length){const rows=all.filter(r=>depts.includes(r.dept)),CV=cedCov();return {wage:sumBy(rows,payGross),social:sumBy(rows,r=>payERm(r,CV))+sumBy(cedRows(p).filter(x=>depts.includes(x.dept)),cedER),src:'payroll'}}
   return {wage:deptCost(depts,p),social:0,src:'estimate'};
 }
 const deptCost=(depts,p)=>sumBy(DB.employees.filter(e=>depts.includes(e.dept)),e=>empCost(e,p));
 const deptAllow=(depts,p)=>sumBy(DB.employees.filter(e=>depts.includes(e.dept)),e=>{const a=accrual(e,p.start,p.end);return a.ag+a.vp+a.sf});
 function mfgCalc(p){
   const begRM=rmInv(addDs(p.start,-1)), purch=rmPurch(p.start,p.end), endRM=rmInv(p.end), transfer=0, rm=begRM+purch-endRM-transfer;
-  const L=laborCost(MFG_DEPTS,p), wage=L.wage+expBy('제조비용','노무비',p), social=L.social, allow=deptAllow(MFG_DEPTS,p), retire=0, labor=wage+social+allow+retire, hq=hqAlloc(p).mfg;
+  const L=laborCost(MFG_DEPTS,p), wage=L.wage+expBy('제조비용','노무비',p), social=L.social, allow=deptAllow(MFG_DEPTS,p), retire=finiqBy('생산',p), labor=wage+social+allow+retire, hq=hqAlloc(p).mfg;
   const dep=sumBy(DB.assets.filter(isMfgAsset),r=>assetDep(r,p)), ex={};
   MFG_EXP.forEach(a=>ex[a]=expBy('제조비용',a,p));
   const overhead=dep+sumBy(MFG_EXP,a=>ex[a])+hq, total=rm+labor+overhead, begWIP=0, endWIP=0, cogm=total+begWIP-endWIP, begFG=invVal(addDs(p.start,-1)).fg, endFG=invVal(p.end).fg;
@@ -1461,7 +1531,7 @@ function fxRealized(p){
 }
 // open US$ amount of a document on date d: linked payments up to d count; any unlinked settled part counts from the due date
 var LINKIX=null,LINKDB=null,INCC=new Map();
-function calcReset(){PAYMAX=null;LINKIX=null;CNIX=null;if(INCC)INCC.clear()}
+function calcReset(){PAYMAX=null;TXC=null;RCC=new Map();LINKIX=null;CNIX=null;if(INCC)INCC.clear()}
 function cashByLink(id){if(!LINKIX||LINKDB!==DB){LINKDB=DB;LINKIX=new Map();(DB.cash||[]).forEach(c=>{if(!c.link)return;const a=LINKIX.get(c.link);if(a)a.push(c);else LINKIX.set(c.link,[c])})}return LINKIX.get(id)||[]}
 function usdOpen(r,d,done){
   const L=cashByLink(r.id), linked=sumBy(L,'amount'), upTo=sumBy(L.filter(c=>c.date<=d),'amount'), rest=Math.max(0,(+r[done]||0)-linked);
@@ -1476,6 +1546,9 @@ function fxReval(p){
   DB.loans.forEach(r=>{if(r.cur==='USD'&&r.date<=b)add(r,-1,d=>d>=r.date?Math.max(0,(+r.principal||0)-(+r.repaid||0)):0)});
   return {gain,loss};
 }
+// 스크랩 판매 (영업외수익): 외상매출의 SCRAP Factura (부가세 제외) − 외상매입 '영업외수익' 분류 (스크랩 수거비 등)
+const isScrapAr=r=>/scrap|스크랩/i.test(String(r.item||'')+' '+(Array.isArray(r.lines)?r.lines.map(l=>(l.item||'')+' '+(l.itemEs||'')).join(' '):''));
+const scrapInc=p=>sumBy(DB.ar.filter(r=>isScrapAr(r)&&inP(r,p)),r=>{const A=mx(r,'amount'),t=ivaRt(r);return A-(t?A*t/(1+t):0)})-sumBy(DB.ap.filter(r=>r.cat==='영업외수익'&&!isAdv(r)&&inP(r,p)),expAmt);
 function income(p){const ik=p.start+'|'+p.end;if(INCC.has(ik))return Object.assign({},INCC.get(ik));const o=income0(p);INCC.set(ik,o);return Object.assign({},o)}
 function income0(p){
   const sales=sumBy(DB.outbound.filter(r=>inP(r,p)),lineAmt);
@@ -1487,7 +1560,7 @@ function income0(p){
   const sga=wage+social+allow+other+dep+hq, gross=sales-cogs, op=gross-sga;
   const intInc=sumBy(DB.cash.filter(r=>r.type==='입금'&&r.account==='이자수익'&&inP(r,p)),r=>mx(r,'amount')-ivaPart(r));
   // 경리자료 '영업외수익' 분류의 이자수익 외 계정 (외환차익·임대료수익·유형자산처분이익·잡이익)
-  const othInc=sumBy(DB.cash.filter(r=>r.type==='입금'&&r.cat==='영업외수익'&&r.account!=='이자수익'&&inP(r,p)),r=>mx(r,'amount')-ivaPart(r));
+  const othInc=sumBy(DB.cash.filter(r=>r.type==='입금'&&r.cat==='영업외수익'&&r.account!=='이자수익'&&inP(r,p)),r=>mx(r,'amount')-ivaPart(r))+scrapInc(p);
   // 경리자료 '영업외비용' 분류 (이자비용 계정은 차입금현황에서 이미 계산하므로 중복되지 않게 제외)
   const othExp=sumBy(DB.cash.filter(r=>r.type==='출금'&&r.cat==='영업외비용'&&r.account!=='이자비용'&&inP(r,p)),r=>mx(r,'amount')-ivaPart(r))+sumBy(DB.ar.filter(r=>+r.fee>0&&inP({date:arFeeDate(r)},p)),M('fee'));
   const X=fxRealized(p), V=fxReval(p), finInc=intInc+othInc+X.gain+V.gain, finExp=interest+othExp+X.loss+V.loss;
@@ -1521,23 +1594,99 @@ function citMonthly(y){
   }
   return rows;
 }
-const vatAR=end=>sumBy(DB.ar.filter(r=>r.date<=end),r=>{const t=ivaRt(r);return t?arBal(r)*t/(1+t):0});
-const vatAP=end=>sumBy(DB.ap.filter(r=>r.date<=end&&hasCfdi(r)),r=>{const a=mx(r,'amount');return a?ivaPart(r)*apBal(r)/a:0});
+const vatAR=end=>sumBy(DB.ar.filter(r=>r.date<=end),r=>{const t=ivaRt(r);return t?arBalAt(r,end)*t/(1+t):0});
+const vatAP=end=>sumBy(DB.ap.filter(r=>r.date<=end&&hasCfdi(r)&&!isAdv(r)),r=>{const a=mx(r,'amount');return a?ivaPart(r)*apBalAt(r,end)/a:0});
+// 법인세: 운영 시작 연도부터 연도별 ISR을 쌓고 납부를 뺌 (해가 바뀌어도 전년 미납분이 남음)
+const citY0=()=>OP_START().slice(0,4)+'-01-01';
+function citCum(end){let t=0;for(let y=+citY0().slice(0,4);y<=+end.slice(0,4);y++){const s=y+'-01-01',e=minS(end,y+'-12-31');if(s<=e)t+=citCalc({start:s,end:e}).isr}return t}
+/* ---------- 대차 맞춤 (운영 시작일 기준 복식 대사) ----------
+   운영 시작 전날(기초)의 자산 − 부채 = 기초 자본. 그 뒤 거래마다 차변·대변을 풀어서
+   자산 − 부채 = 기초 자본 + 운영 시작 후 순이익 + 외화환산 조정(재무상태표는 현재 환율이라 손익의 환산손익을 되돌림) 이 되게 함.
+   화면마다 인식 기준이 달라 생기는 금액(출고 vs Factura, 급여 발생 vs 지급, 이자 발생 vs 지급 …)은 대사 계정으로 재무상태표에 보여 줌.
+   각 거래의 대사 금액 = 손익 효과 − 자산 증가 + 부채 증가 (차변 잔액이면 자산, 대변 잔액이면 부채) */
+const RC_LBL={unbilled:'미청구 매출채권 (출고 − Factura)',grir:'입고 미정산 (입고 − 원재료 Factura)',apMisc:'재무제표 미반영 매입·지출 (계정 확인 필요)',assetPend:'자산 취득 (자산현황 미등록)',
+  unlinked:'정산 미연결 (경리자료 없는 지급·수금)',vatImp:'수입 부가세 (면장 ↔ 납부)',vatClr:'부가세 정산 차이 (Factura ↔ 입출금 IVA)',payNet:'미지급 급여 (발생 − 공제 − 지급)',
+  hqPay:'미지급 본사관리비',intPay:'미지급 이자 (발생 − 지급)',loanClr:'차입금 자금 대사 (차입금현황 ↔ 경리자료)',xfer:'계좌 이체 미대사',cashMisc:'경리자료 미분류 (기타 부채·세금)',
+  allowPaid:'제수당 지급 (경리자료 미연결)',deptMiss:'부서 미지정 인건비',taxDiff:'원천징수 대사 (신고·Factura Ret)'};
+let RCC=new Map();
+function bsRecon(o,end){const O=addDs(OP_START(),-1);if(!(end>O))return o;if(RCC.has(end))return Object.assign(o,RCC.get(end));
+  if(!RCC.has('open'))RCC.set('open',balance(O));const B0=RCC.get('open'),p={start:addDs(O,1),end},inp=d=>validD(d)&&d>O&&d<=end,C={},add=(k,v)=>{if(v)C[k]=(C[k]||0)+v};
+  const I=income(p),fx=I.fxGain+I.fxtGain-I.fxLoss-I.fxtLoss,tax=citCum(end)-citCum(O),PL=I.pre-tax;
+  const vR=r=>{const t=ivaRt(r);return t?t/(1+t):0},cfv=r=>hasCfdi(r)?ivaPart(r):0,ret=r=>((+r.ivaRet||0)+(+r.isrRet||0))*rate(r.cur);
+  // 매출: 출고 = 매출, Factura = 외상매출 + 부가세(미수분)
+  DB.outbound.forEach(r=>{if(inp(r.date))add('unbilled',lineAmt(r))});
+  const EV={ar:new Map(),ap:new Map()};
+  DB.ar.forEach(r=>{if(inp(r.date)&&!isScrapAr(r)){const A=mx(r,'amount');add('unbilled',-(A-A*vR(cnTarget(r)||r)))}
+    const ev=settleEv(r,'received','ar');EV.ar.set(r.id,ev);ev.forEach(x=>{if((x.kind!=='cash'||!inp(x.cdate))&&inp(x.date)){const v=x.amt*rate(r.cur);add('unlinked',v-v*vR(r))}});
+    if(+r.fee>0&&inp(arFeeDate(r)))add('vatClr',-mx(r,'fee')*vR(r))});
+  // 외상매입: 외상매입금(대) + 부가세 대급금(차, CFDI 미지급분) + 비용(손익) 또는 대사 계정. 원천징수는 예수금 쪽(신고·문서)과 대사
+  const MFGC=new Set([...MFG_EXP,'노무비']),SGAC=new Set(ACCOUNTS['판관비용'].filter(a=>!['급여','외상매입금 지급','미지급금 지급','본사관리비 지급'].includes(a)));
+  const inPL=r=>isRmRow(r)||(r.cat==='제조비용'&&MFGC.has(r.account))||(r.cat==='판관비용'&&SGAC.has(r.account))||r.cat==='영업외수익';
+  const apKey=r=>r.cat==='자산매입'?'assetPend':(r.cat==='제조비용'&&RM_ACC.includes(r.account))?'grir':'apMisc';
+  DB.ap.forEach(r=>{const a=mx(r,'amount'),iv=isAdv(r)?0:cfv(r);if(inp(r.date)&&!isAdv(r)){const vs=a?iv*(a-advOn(r)*rowFx(r))/a:0;if(!inPL(r))add(apKey(r),expAmt(r));add('taxDiff',-ret(r));add('vatClr',iv-vs)}
+    const ev=settleEv(r,'paid','ap');EV.ap.set(r.id,ev);ev.forEach(x=>{if((x.kind!=='cash'||!inp(x.cdate))&&inp(x.date)){const v=x.amt*rate(r.cur);add('unlinked',-(v-(a?iv*v/a:0)))}})});
+  const effOf=(md,d,cid)=>{const x=(EV[md].get(d.id)||[]).find(e=>e.cid===cid);return x&&inp(x.date)?x.amt*rate(d.cur):0};
+  // 입고(원재료 매입) · 수입 부가세
+  DB.inbound.forEach(r=>{if(inp(r.date)&&r.check!=='반품')add('grir',-(lineAmt(r)+(+r.igi||0)+(+r.dta||0)));if(r.origin==='수입'&&inp(r.pedDate))add('vatImp',-(+r.pediva||0))});
+  // 경리자료
+  const apM=new Map(DB.ap.map(r=>[r.id,r])),arM=new Map(DB.ar.map(r=>[r.id,r]));
+  const vatCnt=c=>c.cat!=='세금납부'&&c.cat!=='보통예금'&&c.cat!=='유동부채'&&!NOVAT_ACC.includes(c.account);
+  DB.cash.forEach(c=>{if(!inp(c.date))return;const out=c.type==='출금',A=mx(c,'amount'),k=c.account||'',cat=c.cat||'',dc=out?-A:A,iv=ivaPart(c);let dL=0,dA=0,nI=0,key='cashMisc';
+    if(vatCnt(c)){if(!out&&!isRefund(c))dL+=iv;else if(out&&hasCfdi(c))dL-=iv;else if(isRefund(c)&&hasCfdi(c))dL+=iv}
+    if(k==='부가세 납부')dL-=A;if(k==='법인세 납부'&&c.date>=citY0())dL-=A;
+    if(c.link&&c.linkMod==='ap'&&apM.has(c.link)){const d=apM.get(c.link),a=mx(d,'amount'),e=effOf('ap',d,c.id);dL-=e;if(!isAdv(d)&&a)dA-=cfv(d)*e/a;key='vatClr';if(Math.abs(A-e)>0.005){add('unlinked',A-e);dL-=A-e}}
+    else if(c.link&&c.linkMod==='ar'&&arM.has(c.link)){const d=arM.get(c.link),e=effOf('ar',d,c.id);dA-=e;dL-=e*vR(d);key='vatClr';if(Math.abs(A-e)>0.005){add('unlinked',-(A-e));dA-=A-e}}
+    else if(cat==='보통예금')key='xfer';
+    else if(cat==='유동부채'&&k==='급여세 납부')dL-=out?A:-A;
+    else if(cat==='유동부채'&&k==='사회보험료 납부'){if(out)dL-=A}
+    else if(cat==='유동부채'&&(k==='예수금'||k==='단기차입금'))dL+=dc;
+    else if(cat==='유동부채'||cat==='세금납부'||k==='법인세 납부'||k==='부가세 납부'){}
+    else if(cat==='부가세대급금')key='vatImp';
+    else if(k==='이자비용')key='intPay';
+    else if(cat==='차입금')key='loanClr';
+    else if(k==='외상매입금 지급'||k==='매출대금 수금')key='unlinked';
+    else if(!out&&(k==='이자수익'||cat==='영업외수익'))nI+=A-iv;
+    else if(out&&cat==='영업외비용')nI-=A-iv;
+    else if(out&&isPayCash(c))key='payNet';
+    else if((cat==='제조비용'||cat==='판관비용')&&inPL(c)){nI+=out?-expAmt(c):isRefund(c)?expAmt(c):0;key='taxDiff'}
+    else if(cat==='자산매입')key='assetPend';
+    else if(k==='급여')key='payNet';
+    else if(k==='본사관리비 지급')key='hqPay';
+    else key=(cat==='제조비용'&&RM_ACC.includes(k))?'grir':'apMisc';
+    add(key,nI-(dc+dA)+dL)});
+  // 급여: 총지급·회사부담금(손익) ↔ 예수금·미지급 사회보험료·미지급 급여세 + 미지급 급여
+  const CV=cedCov(),LD=new Set([...MFG_DEPTS,...SGA_DEPTS]);
+  (DB.payroll||[]).forEach(r=>{if(!inp(r.date))return;const g=payGross(r),v=payAccOf(r,CV)||{wh:0,ss:0,isn:0},er=payERm(r,CV);if(!LD.has(r.dept))add('deptMiss',g+er);add('payNet',-(g-v.wh)-(er-v.ss-(v.isn||0)))});
+  cedRows(p).forEach(x=>{if(!LD.has(x.dept))add('deptMiss',cedER(x));add('payNet',x.imss+x.infon)});
+  taxAdjRows().forEach(a=>{if(!inp(a.date))return;add('payNet',a.isr);add('taxDiff',a.other+a.isn)});
+  finiqRows().forEach(r=>{if(inp(r.date))add('payNet',-finiqExp(r)+(r.date>=payAccFrom()?finiqWh(r):0))});
+  // 본사관리비 · 이자 · 차입금 · 제수당 · 자산 취득
+  (DB.hq||[]).forEach(r=>{if(inp(r.date))add('hqPay',-mx(r,'amount'))});
+  DB.loans.forEach(r=>{add('intPay',-loanInt(r,p));const R=rate(r.cur);if(inp(r.date))add('loanClr',mx(r,'principal'));(r.pays||[]).forEach(x=>{if(x.kind==='원금'&&inp(x.date))add('loanClr',-(+x.amount||0)*R)});
+    const rest=Math.max(0,(+r.repaid||0)-sumBy((r.pays||[]).filter(x=>x.kind==='원금'&&validD(x.date)),x=>+x.amount||0));if(rest>0.005&&inp(r.date))add('loanClr',-rest*R)});
+  add('deptMiss',sumBy(DB.employees,e=>{const a=accrual(e,p.start,p.end);return a.ag+a.vp+a.sf})-deptAllow([...MFG_DEPTS,...SGA_DEPTS],p));
+  (DB.paid||[]).forEach(x=>{if(inp(x.date))add('allowPaid',-mx(x,'amount'))});
+  DB.assets.forEach(r=>{if(inp(r.acq))add('assetPend',-mx(r,'cost'))});
+  const rc={};Object.keys(RC_LBL).forEach(k=>{if(Math.abs(C[k]||0)>0.5)rc[k]=C[k]});
+  const rcA=sumBy(Object.values(rc).filter(v=>v>0),v=>v),rcL=-sumBy(Object.values(rc).filter(v=>v<0),v=>v),eq0=B0.equity,oci=-fx;
+  const A=o.assets+rcA,L=o.liab+rcL,equity=eq0+PL+oci;
+  const out={rc,rcA,rcL,assets:A,liab:L,eq0,niCum:PL,oci,equity,bsDiff:A-L-equity,opDate:O};RCC.set(end,out);return Object.assign(o,out)}
 function balance(end){
   const cashBal=cashBefore(addDs(end,1));
-  const ar=sumBy(DB.ar.filter(r=>r.date<=end),arBal);
+  const ar=sumBy(DB.ar.filter(r=>r.date<=end),r=>arBalAt(r,end));
   const iv=invVal(end), inv=iv.rm+iv.fg;
   const fixed=sumBy(DB.assets.filter(r=>r.acq<=end),r=>mx(r,'cost')-assetAccum(r,end));
-  const ap0=sumBy(DB.ap.filter(r=>r.date<=end&&!isAdv(r)),apBal);
-  const loans=sumBy(DB.loans.filter(r=>r.date<=end),loanBal);
+  const ap0=sumBy(DB.ap.filter(r=>r.date<=end&&!isAdv(r)),r=>apBalAt(r,end));
+  const loans=sumBy(DB.loans,r=>loanBalAt(r,end));
   const stLoan=sumBy(DB.cash.filter(r=>r.cat==='유동부채'&&r.account==='단기차입금'&&validD(r.date)&&r.date<=end),r=>(r.type==='입금'?1:-1)*mx(r,'amount'));
-  const dep=sumBy(DB.cash.filter(r=>r.cat==='유동부채'&&r.account==='예수금'&&validD(r.date)&&r.date<=end),r=>(r.type==='입금'?1:-1)*mx(r,'amount'));
-  const accr=sumBy(DB.employees,e=>{const y=payableYTD(e,end);return y.ag+y.vp+y.sf});
+  const PL=payLiab(end),dep=sumBy(DB.cash.filter(r=>r.cat==='유동부채'&&r.account==='예수금'&&validD(r.date)&&r.date<=end),r=>(r.type==='입금'?1:-1)*mx(r,'amount'))+PL.whAcc-PL.whPaid,ssLiab=PL.ssAcc-PL.ssPaid,isnLiab=PL.isnAcc-PL.isnPaid;
+  const accr=sumBy(DB.employees,e=>{const y0=minS(citY0(),end),a=accrual(e,y0,end),pd=t=>sumBy(DB.paid.filter(x=>x.emp===e.name&&x.type===t&&x.date>=y0&&x.date<=end),M('amount'));return a.ag-pd('Aguinaldo')+a.vp-pd('휴가수당')+a.sf-pd('저축기금')});
   const v=vatCalc({start:'0000-01-01',end}), vatRec=vatAP(end), vatLiab=v.net-v.paid+vatAR(end);
-  const y0=end.slice(0,4)+'-01-01', citLiab=citCalc({start:y0,end}).isr-sumBy(DB.cash.filter(r=>r.account==='법인세 납부'&&r.date>=y0&&r.date<=end),M('amount'));
-  let prepaid=0,apAdv=0;DB.ap.filter(a=>isAdv(a)&&a.date<=end).forEach(a=>{const used=DB.ap.filter(r=>r.date<=end).reduce((s,r)=>s+(r.advUse||[]).filter(x=>x.id===a.id).reduce((t,x)=>t+(+x.amt||0),0),0),v=(used-(+a.paid||0))*rowFx(a);if(v<0)prepaid-=v;else apAdv+=v});
-  const ap=ap0+apAdv,assets=cashBal+ar+inv+fixed+vatRec+prepaid, liab=ap+loans+stLoan+dep+accr+vatLiab+citLiab;
-  return {cashBal,ar,inv,fixed,vatRec,prepaid,assets,ap,loans,stLoan,dep,accr,vatLiab,citLiab,liab,equity:assets-liab};
+  const citLiab=citCum(end)-sumBy(DB.cash.filter(r=>r.account==='법인세 납부'&&r.date>=citY0()&&r.date<=end),M('amount'));
+  let prepaid=0,apAdv=0;DB.ap.filter(a=>isAdv(a)&&a.date<=end).forEach(a=>{const v=apBalAt(a,end);if(v<0)prepaid-=v;else apAdv+=v});
+  const ap=ap0+apAdv,assets=cashBal+ar+inv+fixed+vatRec+prepaid, liab=ap+loans+stLoan+dep+ssLiab+isnLiab+accr+vatLiab+citLiab;
+  const o={cashBal,ar,inv,fixed,vatRec,prepaid,assets,ap,loans,stLoan,dep,ssLiab,isnLiab,accr,vatLiab,citLiab,liab,equity:assets-liab};
+  return bsRecon(o,end);
 }
 
 /* ---------- suggestions ---------- */
@@ -1560,7 +1709,7 @@ const SUG={
   stockitems:()=>uniq([...MATERIALS.map(m=>m.n),...bomMain(DB).map(b=>b.material),...DB.bom.map(b=>b.product),...PRODUCTS.map(p=>p.n)])
 };
 const TONE={'CN 완료':'good','입금':'good','출금':'bad','완료':'good','진행':'info','연체':'bad','검수완료':'good','검수대기':'warn','반품':'bad','출고완료':'good','출고예정':'info',
-  '거래중':'good','중지':'','발행':'good','미발행':'warn','정산 대기':'warn','지급 완료':'good','승인':'good','신청':'info','반려':'bad','연차휴가':'acc','반차':'acc','무급휴가':'','해고 · 부당 (사유 없음)':'bad','해고 · 정당한 사유':'warn','수입(Pedimento)':'info','수입':'info','국내':'','세금납부':'warn','재직':'good','휴직':'warn','퇴사':'','일치':'good','과잉':'warn','부족':'bad','기초':'info','외주가공':'acc','입사예정':'info','상환중':'info','상환완료':'good','만기임박':'warn','원자재':'info','부자재':'',
+  '거래중':'good','중지':'','발행':'good','미발행':'warn','인보이스(Invoice)':'info','정산 대기':'warn','지급 완료':'good','승인':'good','신청':'info','반려':'bad','연차휴가':'acc','반차':'acc','무급휴가':'','해고 · 부당 (사유 없음)':'bad','해고 · 정당한 사유':'warn','수입(Pedimento)':'info','수입':'info','국내':'','세금납부':'warn','재직':'good','휴직':'warn','퇴사':'','일치':'good','과잉':'warn','부족':'bad','기초':'info','외주가공':'acc','입사예정':'info','상환중':'info','상환완료':'good','만기임박':'warn','원자재':'info','부자재':'',
   '지배기업':'acc','종속기업':'info','자산매입':'info','부가세대급금':'info','제조비용':'warn','판관비용':'acc','차입금':'bad','매출수입':'good','보통예금':'info','영업외수익':'good','영업외비용':'warn','유동부채':'bad','CN 적용':'acc','CN 미적용':'warn'};
 const pill=v=>`<span class="pill ${TONE[v]||''}">${esc(v)}</span>`;
 const kv=(l,v,s,tone,go)=>({l,v,s,tone,go});
@@ -1664,9 +1813,9 @@ const MODS={
   vat:{name:'부가세',desc:'멕시코 부가세법(LIVA) 기준 현금주의 부가세(IVA)를 자동 계산합니다. 매출세액, 매입세액, 수입 부가세, 납부액',page:()=>vatPage(),toolbar:fsToolbar},
   ap:{name:'외상매입',desc:'공급사 매입 채무와 지급 현황. 분류를 고르면 그 분류의 계정과목만 선택됩니다.',data:'ap',dated:true,tight:1,
     filters:[['vendor','공급사'],['folio','Factura','text'],['cat','분류'],['dept','부서'],['account','계정과목'],['item','품목','text'],['cur','통화'],['amount','합계','range'],['st','상태']],fsum:1,
-    cols:[C('date','거래일','date',{opt:1}),C('vendor','공급사','text',{sug:'suppliers'}),C('folio','Factura #','text',{opt:1,view:r=>(String(r.folio||'').trim()?esc(r.folio):'<span class="muted">–</span>')+(isAdv(r)?` <span class="cnto" title="선지급한 금액 중 아직 Factura에 적용하지 않은 금액">선급금 잔액 ${fmtCur(advLeft(r),r.cur||'MXN',1)}</span>`:'')+(advOn(r)>0.004?` <span class="cnto" title="선급금에서 적용한 금액">선급금 −${nf2.format(advOn(r))}</span>`:'')+(+r.amount<0&&String(r.cnFor||'').trim()?` <span class="cnto${apCnTarget(r)?'':' bad'}" title="${apCnTarget(r)?'이 Factura 잔액에서 차감':'같은 공급사·통화에 이 번호의 Factura가 없습니다'}">→ ${esc(r.cnFor)}</span>`:'')+(apCreditN(r)>0.004?` <span class="cnto" title="적용된 Credit Note">CN −${nf2.format(apCreditN(r))}</span>`:'')}),C('cat','분류','sel',{opts:CATS4,pill:1}),C('dept','부서','sel',{opts:['',...DEPTS],opt:1}),ACCT,C('item','품목','text',{wide:1}),C('qty','수량','num',{opt:1,keepBlank:1,view:r=>+r.qty?nfq.format(+r.qty):''}),C('price','단가','money2',{opt:1,keepBlank:1,view:r=>+r.price?fmtCur(+r.price,r.cur,1):''}),UUIDC,CUR,
+    cols:[C('date','거래일','date',{opt:1}),C('vendor','공급사','text',{sug:'suppliers'}),C('folio','Factura #','text',{opt:1,view:r=>(String(r.folio||'').trim()?esc(r.folio):'<span class="muted">–</span>')+(isAdv(r)?` <span class="cnto" title="선지급한 금액 중 아직 Factura에 적용하지 않은 금액">선급금 잔액 ${fmtCur(advLeft(r),r.cur||'MXN',1)}</span>`:'')+(advOn(r)>0.004?` <span class="cnto" title="선급금에서 적용한 금액">선급금 −${nf2.format(advOn(r))}</span>`:'')+(+r.amount<0&&String(r.cnFor||'').trim()?` <span class="cnto${apCnTarget(r)?'':' bad'}" title="${apCnTarget(r)?'이 Factura 잔액에서 차감':'같은 공급사·통화에 이 번호의 Factura가 없습니다'}">→ ${esc(r.cnFor)}</span>`:'')+(apCreditN(r)>0.004?` <span class="cnto" title="적용된 Credit Note">CN −${nf2.format(apCreditN(r))}</span>`:'')}),C('cat','분류','sel',{opts:[...CATS4,'영업외수익'],pill:1}),C('dept','부서','sel',{opts:['',...DEPTS],opt:1}),ACCT,C('item','품목','text',{wide:1}),C('qty','수량','num',{opt:1,keepBlank:1,view:r=>+r.qty?nfq.format(+r.qty):''}),C('price','단가','money2',{opt:1,keepBlank:1,view:r=>+r.price?fmtCur(+r.price,r.cur,1):''}),UUIDC,CUR,
       C('fx','환율 (US$ 건)','num',{noTable:1,opt:1,regHide:1}),SUB({sum:1}),C('disc','할인','money',{sum:1,opt:1}),C('ivaRet','부가세 Ret','money',{sum:1,opt:1}),C('isrRet','ISR Ret','money',{sum:1,opt:1}),Object.assign({},IVAF,{regHide:1,opt:1}),C('ivaAmt','부가세','money',{noTable:1,opt:1,keepBlank:1}),VATR({sum:1,l:'부가세'}),TOT({sum:1,form:1,keepBlank:1}),Object.assign({},FACTC,{noTable:1,regHide:1,opt:1}),C('paid','지급액','money',{sum:1,regHide:1,opt:1}),C('terms','크레딧 텀(일)','num',{opt:1,keepBlank:1}),C('due','지급기일','date',{opt:1}),
-      C('bal','잔액','money',{sum:1,calc:apBal}),C('st','상태','calc',{calc:r=>!isAdv(r)&&+r.amount<0?(apCnTarget(r)?'CN 적용':r.cnDone?'CN 완료':'CN 미적용'):isAdv(r)&&apBal(r)<-0.005?'선급':dueStatus(apBal(r),r.due),pill:1,act:{mod:'ap',label:'지급 완료',show:r=>apBal(r)>0.5}})],
+      C('bal','잔액','money',{sum:1,calc:apBal}),C('st','상태','calc',{calc:r=>!isAdv(r)&&+r.amount<0?(apCnTarget(r)?'CN 적용':r.cnDone?'CN 완료':'CN 미적용'):isAdv(r)&&advToPay(r)>0.005?dueStatus(advToPay(r)*rowFx(r),r.due):isAdv(r)&&apBal(r)<-0.005?'선급':dueStatus(apBal(r),r.due),pill:1,act:{mod:'ap',label:'지급 완료',show:r=>apBal(r)>0.5||isAdv(r)&&advToPay(r)>0.005}})],
     kpis:(rows,p)=>{const all=DB.ap.filter(r=>r.date<=p.end),od=all.filter(r=>dueStatus(apBal(r),r.due)==='연체');return[kv('기간 매입액',money(sumBy(rows,M('amount'))),rows.length+'건'),kv('기간분 미지급',money(sumBy(rows,apBal))),
       kv('전체 미지급 잔액',money(sumBy(all,apBal)),p.end+' 기준','warn'),kv('연체',od.length+'건',plain(sumBy(od,apBal)),od.length?'bad':'')]},
     trend:{l:'기간별 매입액',fn:rows=>sumBy(rows,M('amount')),money:1},
@@ -1682,7 +1831,7 @@ const MODS={
     extra:(rows,p)=>groupSummary('고객사별 미수 잔액 (전체)',DB.ar.filter(r=>r.date<=p.end),'customer',[['청구액',M('amount'),money],['잔액',arBal,money]]),
     blank:p=>({date:TODAY,customer:'',item:'',cur:'MXN',sub:0,amount:0,iva:'16%',factura:'발행',uuid:'',received:0,due:addDs(TODAY,30)})},
   assets:{name:'자산현황',desc:'유형자산 대장과 정액법 감가상각',data:'assets',dated:false,
-    cols:[C('acq','취득일','date'),C('name','자산명','text',{wide:1}),C('cat','분류','sel',{opts:['건물','기계장치','차량운반구','공구기구','비품']}),CUR,C('cost','취득가액','money',{sum:1}),C('life','내용연수(년)','num'),
+    cols:[C('acq','취득일','date'),C('name','자산명','text',{wide:1}),C('cat','분류','sel',{opts:['건물','임차자산 개선','기계장치','차량운반구','공구기구','비품','소프트웨어']}),CUR,C('cost','취득가액','money',{sum:1}),C('life','내용연수(년)','num'),
       C('dep','기간 상각비','money',{sum:1,calc:(r,p)=>assetDep(r,p)}),C('accum','상각누계','money',{sum:1,calc:(r,p)=>assetAccum(r,p.end)}),C('book','장부가액','money',{sum:1,calc:(r,p)=>mx(r,'cost')-assetAccum(r,p.end)})],
     kpis:(rows,p)=>[kv('자산 수',rows.length+'건'),kv('취득가액 합계',money(sumBy(rows,M('cost')))),kv('기간 감가상각비',money(sumBy(rows,r=>assetDep(r,p))),p.days+'일분'),kv('장부가액 합계',money(sumBy(rows,r=>mx(r,'cost')-assetAccum(r,p.end))),p.end+' 기준','good')],
     trend:{l:'기간별 감가상각비',fn:(rows,p)=>sumBy(rows,r=>assetDep(r,p)),money:1},
@@ -1846,7 +1995,7 @@ const MODS={
       return[kv('정산 건수',rows.length+'건'),kv('정산 대기',money(t(w)),w.length+'건',w.length?'warn':''),kv('지급 완료',money(t(d)),d.length+'건','good'),kv('평균 근속',rows.length?(avg(rows.map(r=>{const c=severCalc(r);return c?c.yrs:0}))).toFixed(1)+'년':'–')]},
     blank:p=>({date:TODAY,emp:'',reason:'자진 퇴사 (Renuncia)',unpaid:0,vacAdj:0,status:'정산 대기',pdate:'',memo:''})},
   paymon:{name:'월별 급여',desc:'급여지급내역을 기간별(W1…)·월별로 모아 직원별·부서별로 봅니다 (주급 · 14 급여 · 월급)',importMod:'payroll',page:()=>payMonPage(),toolbar:()=>payMonToolbar()},
-  paytax:{name:'원천징수·회사부담금',desc:'급여지급내역의 원천징수(ISR·IMSS·Infonavit)와 회사부담금(IMSS 사업주분·RCV·Infonavit 5%·ISN)을 직원·부서별로 모으고 납부처별로 요약합니다',importMod:'payroll',page:p=>paytaxPage(p)},
+  paytax:{name:'원천징수·회사부담금',desc:'급여지급내역의 원천징수(ISR·IMSS·Infonavit)와 회사부담금(IMSS 사업주분·RCV·Infonavit 5%·ISN)을 월·부서별로 모으고, 지급 완료하면 경리자료에 납부 전표를 만듭니다',importMod:'payroll',page:p=>paytaxPage(p)},
   vac:{name:'휴가관리',desc:'직원별 연차 부여·사용·잔여일수와 휴가 사용 내역 (LFT 2023 개정 기준). 잔여일수는 퇴직금 정산의 미사용 휴가에 그대로 쓰입니다.',data:'vac',dated:true,page:p=>vacPage(p),
     cols:[C('date','시작일','date'),C('to','종료일','date'),C('emp','직원','text',{sug:'employees'}),C('type','구분','sel',{opts:VAC_TYPES,pill:1}),C('days','사용일수','num',{sum:1}),
       C('status','상태','sel',{opts:['승인','신청','반려'],pill:1}),C('memo','사유','text',{wide:1})],
@@ -1985,16 +2134,20 @@ function chartsHTML(m,p,id){
       <div class="body">${rows.length?barsSVG(B.ps.map(q=>q.short),vals,tm,cur):'<div class="empty">필터에 맞는 자료가 없습니다.</div>'}</div></div>
     <div class="duo even">${C.by.map(([t,k,fn,mo,sub])=>hbarsHTML(t,id,k,rows,fn,mo,sub)).join('')}</div>`;
 }
+const TBL_CAP=300;
 function tableHTML(m,p,modId){
   const rows=sortRows(m,viewRows(m,p,modId)), cols=m.cols.filter(c=>!c.rowCur&&!c.noTable), em=m.editAs||modId;
+  // 줄이 아주 많으면(급여 등) 한 번에 다 그리면 화면이 멈춰서 앞쪽 TBL_CAP줄만 그림. 합계는 전체 기준
+  const cap=(UI.rowAll||{})[modId]?rows.length:TBL_CAP,shown=rows.length>cap?rows.slice(0,cap):rows;
   if(!rows.length)return `<div class="empty">${m.filters&&fltOn(m,modId).length?'필터에 맞는 자료가 없습니다.':!m.filters&&UI.q?'검색 결과가 없습니다.':'이 기간에 등록된 자료가 없습니다. 등록 양식이나 엑셀 일괄 등록으로 입력하세요.'}</div>`;
   const hasSum=cols.some(c=>c.sum);
   const al=c=>isNum(c)?'n':m.tight&&(c.pill||c.t==='date')?'c':m.tight&&c.sug?'clip':'';
   const S=selOf(modId), nOn=rows.filter(r=>S.has(r.id)).length;
   const nNew=(DB[m.data]||[]).filter(r=>r.isNew).length,nCls=(DB[m.data]||[]).filter(r=>r.needCls).length,nKo=typeof koRows==='function'?koRows().filter(r=>(DB[m.data]||[]).includes(r)).length:0;
   return `${nNew?`<div class="newbar">🤖 Claude가 새로 넣은 자료 <b>${nNew}건</b> (노란색 줄 · NEW)${nCls?` · <b style="color:var(--bad)">처음 보는 거래처 ${nCls}건은 분류를 확인해 주세요</b> (Claude에게 "분류해줘"라고 하셔도 됩니다)`:''}<button class="btn" data-newall="${em}" style="margin-left:auto;padding:4px 10px;font-size:12px">모두 확인</button></div>`:''}<div class="tw frz"><table${m.tight?' class="tight"':''} data-seltbl="${modId}"><thead><tr><th class="ck"><input type="checkbox" data-selall="${modId}" aria-label="전체 선택"${nOn&&nOn===rows.length?' checked':''}></th>${cols.map(c=>`<th class="${al(c)}" data-ck="${c.k}">${esc(c.l)}<span class="cres" data-cres="${modId}|${c.k}" title="끌어서 칸 폭 조절 · 두 번 클릭하면 원래대로"></span></th>`).join('')}<th class="n">관리</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr data-row="${r.id}" class="${r.id===flashId?'flash':''}${S.has(r.id)?' sel':''}${r.isNew?' newrow':''}"><td class="ck"><input type="checkbox" data-selrow="${modId}" value="${r.id}" aria-label="선택"${S.has(r.id)?' checked':''}>${r.isNew?`<button class="newb" data-newok="${r.id}" data-m="${em}" title="${r.needCls?'처음 보는 거래처라 분류를 추정했습니다 · 확인 후 누르세요':'새로 들어온 자료 · 누르면 확인 처리'}">${r.needCls?'분류 확인':'NEW'}</button>`:''}</td>${cols.map(c=>`<td data-ck="${c.k}" class="${al(c)}${c.calc?' calc':''}${c.wide?' w':''}"${m.tight&&(c.wide||c.sug)?` title="${esc(r[c.k])}"`:''}>${cellView(c,r,p,m)}</td>`).join('')}
+    ${shown.map(r=>`<tr data-row="${r.id}" class="${r.id===flashId?'flash':''}${S.has(r.id)?' sel':''}${r.isNew?' newrow':''}"><td class="ck"><input type="checkbox" data-selrow="${modId}" value="${r.id}" aria-label="선택"${S.has(r.id)?' checked':''}>${r.isNew?`<button class="newb" data-newok="${r.id}" data-m="${em}" title="${r.needCls?'처음 보는 거래처라 분류를 추정했습니다 · 확인 후 누르세요':'새로 들어온 자료 · 누르면 확인 처리'}">${r.needCls?'분류 확인':'NEW'}</button>`:''}</td>${cols.map(c=>`<td data-ck="${c.k}" class="${al(c)}${c.calc?' calc':''}${c.wide?' w':''}"${m.tight&&(c.wide||c.sug)?` title="${esc(r[c.k])}"`:''}>${cellView(c,r,p,m)}</td>`).join('')}
       <td><div class="acts"><button class="act" data-editrow="${r.id}" data-m="${em}">수정</button><button class="act danger" data-delrow="${r.id}" data-m="${em}">삭제</button></div></td></tr>`).join('')}
+    ${shown.length<rows.length?`<tr><td colspan="${cols.length+2}" style="text-align:center;padding:10px"><span class="muted">${nf0.format(rows.length)}건 중 앞 ${nf0.format(shown.length)}건만 표시 (합계는 전체) · 기간·필터로 좁히거나 </span><button class="btn" data-rowall="${modId}" style="padding:4px 10px;font-size:12px">모두 보기</button></td></tr>`:''}
     </tbody>${m.footSplit?splitFoot(m,p,rows,cols):hasSum?footRow(m,cols,`합계 · ${rows.length}건`,'',c=>c.sum?footVal(c,rows,p,m):''):''}</table></div>`;
 }
 function footRow(m,cols,label,cls,fn,bare){
@@ -2003,13 +2156,17 @@ function footRow(m,cols,label,cls,fn,bare){
 }
 // 경리자료: totals of the filtered rows — 입금, 출금 and 순액 (입금 − 출금); US$ only → US$, mixed → MXN 환산
 function splitFoot(m,p,rows,cols){
-  const F=m.footSplit, inn=rows.filter(r=>r[F.k]===F.plus), out=rows.filter(r=>r[F.k]===F.minus);
+  // 보통예금(계좌 이체·예금 입출금)은 회사 계좌끼리 옮긴 돈이라 입금·출금 합계에서 빼고 따로 한 줄로 보여 줌
+  const F=m.footSplit, xf=r=>m.data==='cash'&&r.cat==='보통예금', inn=rows.filter(r=>r[F.k]===F.plus&&!xf(r)), out=rows.filter(r=>r[F.k]===F.minus&&!xf(r)), xin=rows.filter(r=>r[F.k]===F.plus&&xf(r)), xout=rows.filter(r=>r[F.k]===F.minus&&xf(r));
   // 보이는 건이 모두 US$ 이면 합계도 US$ 로, 통화가 섞이면 MXN 환산 (라벨에 표시)
   const usd=hasCur(m)&&rows.length>0&&rows.every(r=>r.cur==='USD'),mix=hasCur(m)&&!usd&&rows.some(r=>r.cur==='USD'),dv=usd?rate('USD')||1:1;
-  const val=(c,rs)=>{const f=c.calc?r=>c.calc(r,p):(hasCur(m)&&!c.mxn?M(c.k):r=>+r[c.k]||0);return sumBy(rs,f)/dv},fm=v=>fmtCur(v,usd?'USD':'MXN'),tag=mix?' (MXN 환산)':'';
+  // 수입 부가세 전표(면장 IVA, '면세'로 저장)는 합계 줄에서 금액이 아니라 부가세 칸으로 합산
+  const iv=r=>m.data==='cash'&&r.account==='수입 부가세';
+  const val=(c,rs)=>{const f0=c.calc?r=>c.calc(r,p):(hasCur(m)&&!c.mxn?M(c.k):r=>+r[c.k]||0),f=c.k==='sub'?r=>iv(r)?0:f0(r):c.k==='vat'?r=>iv(r)?mx(r,'amount'):f0(r):f0;return sumBy(rs,f)/dv},fm=v=>fmtCur(v,usd?'USD':'MXN'),tag=mix?' (MXN 환산)':'';
   const line=(label,cls,fn)=>footRow(m,cols,label,cls,c=>isMoney(c)?fn(c):'',1);
   return `<tfoot class="split">${line(`입금 합계 · ${inn.length}건${tag}`,'',c=>fm(val(c,inn)))}${line(`출금 합계 · ${out.length}건${tag}`,'',c=>fm(val(c,out)))}
-    ${line(`순액 (입금 − 출금) · ${rows.length}건${tag}`,'net',c=>{const v=val(c,inn)-val(c,out);return `<span class="${v<0?'neg':'pos'}">${fm(v)}</span>`})}</tfoot>`;
+    ${line(`순액 (입금 − 출금) · ${inn.length+out.length}건${tag}`,'net',c=>{const v=val(c,inn)-val(c,out);return `<span class="${v<0?'neg':'pos'}">${fm(v)}</span>`})}
+    ${xin.length?line(`계좌 이체 입금 (합계 제외) · ${xin.length}건${tag}`,'muted',c=>fm(val(c,xin))):''}${xout.length?line(`계좌 이체 출금 (합계 제외) · ${xout.length}건${tag}`,'muted',c=>fm(val(c,xout))):''}</tfoot>`;
 }
 // row selection in 상세 내역: SEL[modId] = Set of row ids; only rows on screen count
 const SEL={}, selOf=id=>SEL[id]||(SEL[id]=new Set());
@@ -2018,7 +2175,7 @@ function selVisible(id){const m=MODS[id];if(!m||!m.cols)return [];const S=selOf(
 function syncSel(){
   document.querySelectorAll('[data-delsel]').forEach(b=>{const n=selVisible(b.dataset.delsel).length;b.disabled=!n;b.textContent=n?`선택삭제 (${n})`:'선택삭제'});
   // 외상매입·매출: 체크한 줄의 합계·잔액 (MXN 환산)
-  document.querySelectorAll('[data-selsum]').forEach(el=>{const id=el.dataset.selsum,rs=selVisible(id),isAP=id==='ap';if(!rs.length){el.innerHTML='';return}
+  document.querySelectorAll('[data-selsum]').forEach(el=>{const id=el.dataset.selsum;if(id==='paytax'){ptSelSum(el);return}const rs=selVisible(id),isAP=id==='ap';if(!rs.length){el.innerHTML='';return}
     // 경리자료: 체크한 전표의 입금·출금 합계와 순액 (MXN 환산). 모두 US$ 이면 US$ 금액
     if(id==='cash'){const I=rs.filter(r=>r.type==='입금'),O=rs.filter(r=>r.type!=='입금'),cs=uniq(rs.map(r=>r.cur||'MXN')),u=cs.length===1&&cs[0]==='USD',sm=L=>u?sumBy(L,r=>+r.amount||0):sumBy(L,M('amount')),f=v=>u?fmtCur(v,'USD',1):money(v);
       el.innerHTML=`<span>선택 ${rs.length}건</span>${I.length?`<span>입금 <b>${f(sm(I))}</b></span>`:''}${O.length?`<span>출금 <b>${f(sm(O))}</b></span>`:''}${I.length&&O.length?`<span>순액 <b>${f(sm(I)-sm(O))}</b></span>`:''}${!u&&cs.includes('USD')?'<span class="dim">MXN 환산</span>':''}`;return}
@@ -2283,7 +2440,7 @@ function ledgerData(p){
   const fc=(r,v)=>r.cur==='USD'?'US$ '+nf2.format(v):'';
   const MS=[];for(let d=new Date(+p.start.slice(0,4),+p.start.slice(5,7)-1,1);ds(d)<=p.end;d=new Date(d.getFullYear(),d.getMonth()+1,1))MS.push({start:maxS(ds(d),p.start),end:minS(ds(new Date(d.getFullYear(),d.getMonth()+1,0)),p.end)});
   const MFGX=new Set([...MFG_EXP,'노무비']),SGAX=new Set(ACCOUNTS['판관비용'].filter(a=>!['급여','외상매입금 지급','미지급금 지급','본사관리비 지급'].includes(a)));
-  const expAcc=r=>{const k=r.account||'';return isRmRow(r)?acc('제조원가','원·부재료 매입 (입고)','dr'):r.cat==='제조비용'&&MFGX.has(k)?acc('제조원가',k,'dr'):r.cat==='판관비용'&&SGAX.has(k)?acc('판매비와관리비',k,'dr'):null};
+  const expAcc=r=>{const k=r.account||'';return isRmRow(r)?acc('제조원가','원·부재료 매입 (입고)','dr'):r.cat==='제조비용'&&MFGX.has(k)?acc('제조원가',k,'dr'):r.cat==='판관비용'&&SGAX.has(k)?acc('판매비와관리비',k,'dr'):r.cat==='영업외수익'?acc('영업외수익',k||'스크랩 판매','cr'):null};
   const apIds=new Set(DB.ap.map(r=>r.id)),arIds=new Set(DB.ar.map(r=>r.id)),cix=new Map(DB.cash.map(c=>[c.id,c]));
   // 보통예금: 설정의 계좌는 기초 잔액(설정 기초 + 그 전 거래)을 그대로 씀
   BANKS().forEach(b=>{const a=acc('자산','보통예금 · '+b.name,'dr');a.fixOpen=1;a.open=bankBefore(b,p.start);a.cur=b.cur||'MXN'});
@@ -2291,6 +2448,7 @@ function ledgerData(p){
     if(c.link&&c.linkMod==='ap'&&apIds.has(c.link))return {a:acc('부채','외상매입금','cr'),l:'외상매입금',v:A0};
     if(c.link&&c.linkMod==='ar'&&arIds.has(c.link))return {a:acc('자산','외상매출금','dr'),l:'외상매출금',v:A0};
     if(cat==='보통예금'){const P=c.xfer&&cix.get(c.xfer);return {l:P?'보통예금 · '+bankOf(P):k||'보통예금'}}
+    if(cat==='유동부채'&&k==='급여세 납부')return {a:acc('부채','미지급 급여세','cr'),l:'미지급 급여세 (ISN)',v:A0};
     if(cat==='유동부채')return {a:acc('부채',k||'단기차입금','cr'),l:k||'단기차입금',v:A0};
     if(cat==='세금납부')return {a:acc('세금납부',k||'세금 납부','dr'),l:k||'세금 납부',v:A0};
     if(cat==='부가세대급금')return {a:acc('자산','부가세대급금',out?'dr':'cr'),l:'부가세대급금',v:A0};
@@ -2311,6 +2469,7 @@ function ledgerData(p){
     return {a:acc('기타',(k||cat||'미분류')+(out?' · 출금':' · 입금'),out?'dr':'cr'),l:k||cat||'미분류',v:A0}};
   DB.cash.forEach(c=>{if(!validD(c.date)||c.date>p.end)return;const out=c.type==='출금',A0=mx(c,'amount'),bn=bankOf(c),X=ctrOf(c),o={src:'cash',rid:c.id,memo:c.memo||'',party:c.party||'',fc:fc(c,+c.amount||0)};
     const ba=acc('자산','보통예금 · '+bn,'dr');if(!(ba.fixOpen&&c.date<p.start))post(ba,c.date,out?0:A0,out?A0:0,Object.assign({ctr:X.l},o));
+    if(isSSPay(c)&&c.date>=payAccFrom()){const S=ssSplit(c),oo=Object.assign({ctr:'보통예금 · '+bn},o),sg=out?1:-1;post(acc('부채','예수금','cr'),c.date,sg>0?S.wh:0,sg>0?0:S.wh,Object.assign({},oo,{memo:(c.memo||'')+' · 근로자분 ('+S.ym+')'}));post(acc('부채','미지급 사회보험료','cr'),c.date,sg>0?S.er:0,sg>0?0:S.er,Object.assign({},oo,{memo:(c.memo||'')+' · 회사부담금 ('+S.ym+')'}));return}
     if(X.a)post(X.a,c.date,out?X.v:0,out?0:X.v,Object.assign({ctr:'보통예금 · '+bn},o))});
   // 외상매입: 외상매입금 대변 + 비용 계정 차변 (재무제표에 들어가는 계정만). 지급 처리됐지만 연계 전표가 없는 금액은 발생일에 차변
   DB.ap.forEach(r=>{if(!validD(r.date))return;const A0=mx(r,'amount'),k=r.account||'',e=expAcc(r),o={src:'ap',rid:r.id,memo:r.item||'',party:r.vendor||'',fc:fc(r,+r.amount||0)};
@@ -2320,15 +2479,25 @@ function ledgerData(p){
     const rest=mx(r,'paid')-sumBy(cashByLink(r.id).filter(c=>c.linkMod==='ap'),c=>mx(c,'amount'));
     if(rest>0.005)post(acc('부채','외상매입금','cr'),r.date,rest,0,Object.assign({},o,{memo:(r.item||'')+' · 지급 처리분 (연계된 경리자료 없음)',ctr:'–',fc:''}))});
   DB.ar.forEach(r=>{if(!validD(r.date))return;const A0=mx(r,'amount'),o={src:'ar',rid:r.id,memo:r.item||'',party:r.customer||'',fc:fc(r,+r.amount||0)};
-    post(acc('자산','외상매출금','dr'),r.date,A0,0,Object.assign({ctr:'매출·부가세'+(r.folio?' (Factura '+r.folio+')':'')},o));
+    post(acc('자산','외상매출금','dr'),r.date,A0,0,Object.assign({ctr:(isScrapAr(r)?'스크랩 판매':'매출')+'·부가세'+(r.folio?' (Factura '+r.folio+')':'')},o));
+    if(isScrapAr(r)&&inP(r,p)){const t=ivaRt(r);post(acc('영업외수익','스크랩 판매','cr'),r.date,0,A0-(t?A0*t/(1+t):0),Object.assign({ctr:'외상매출금'},o))}
     const rest=mx(r,'received')-sumBy(cashByLink(r.id).filter(c=>c.linkMod==='ar'),c=>mx(c,'amount'));
     if(rest>0.005)post(acc('자산','외상매출금','dr'),r.date,0,rest,Object.assign({},o,{memo:(r.item||'')+' · 수금 처리분 (연계된 경리자료 없음)',ctr:'–',fc:''}));
     if(+r.fee>0){const fd=arFeeDate(r),fv=mx(r,'fee'),fo=Object.assign({},o,{memo:(r.item||'')+' · 송금수수료(기타)',fc:fc(r,+r.fee)});post(acc('자산','외상매출금','dr'),fd,0,fv,Object.assign({ctr:'잡손실 (송금수수료)'},fo));if(inP({date:fd},p))post(acc('영업외비용','잡손실 (송금수수료)','dr'),fd,fv,0,Object.assign({ctr:'외상매출금'},fo))}});
   // 손익 계정: 기간 안의 것만
   DB.outbound.forEach(r=>{if(!inP(r,p))return;const v=lineAmt(r);post(acc('매출','제품매출','cr'),r.date,0,v,{src:'outbound',rid:r.id,memo:[r.pn,r.item].filter(Boolean).join(' ')+(+r.qty?` · ${nf0.format(+r.qty)}${r.unit?' '+r.unit:''}`:''),party:r.customer||'',ctr:'외상매출금',fc:fc(r,(+r.qty||0)*(+r.price||0))})});
   DB.inbound.forEach(r=>{if(!inP(r,p)||r.check==='반품')return;const v=lineAmt(r)+(+r.igi||0)+(+r.dta||0);post(acc('제조원가','원·부재료 매입 (입고)','dr'),r.date,v,0,{src:'inbound',rid:r.id,memo:(r.kind?r.kind+' · ':'')+(r.item||''),party:r.vendor||'',ctr:'외상매입금 (외상매입 화면)',fc:fc(r,(+r.qty||0)*(+r.price||0))})});
-  const PG=new Map();(DB.payroll||[]).forEach(r=>{if(!inP(r,p))return;const g=MFG_DEPTS.includes(r.dept)?'제조원가':SGA_DEPTS.includes(r.dept)?'판매비와관리비':null;if(!g)return;const k=g+'|'+r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PG.get(k);if(!x)PG.set(k,x={g,date:r.date,lab:[r.ptype,r.per].filter(Boolean).join(' ')||'급여',n:new Set(),w:0,s:0});x.n.add(r.emp);x.w+=payGross(r);x.s+=payER(r)});
-  PG.forEach(x=>{const o={src:'payroll',memo:`${x.lab} · ${x.n.size}명`,party:'',ctr:'급여지급내역'};post(acc(x.g,x.g==='제조원가'?'노무비 (급여)':'급여','dr'),x.date,x.w,0,o);post(acc(x.g,'법정복리비','dr'),x.date,x.s,0,Object.assign({},o,{ctr:'회사부담금 (IMSS·RCV·Infonavit·ISN)'}))});
+  const PG=new Map(),LCV=cedCov();(DB.payroll||[]).forEach(r=>{if(!inP(r,p))return;const g=MFG_DEPTS.includes(r.dept)?'제조원가':SGA_DEPTS.includes(r.dept)?'판매비와관리비':null;if(!g)return;const k=g+'|'+r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PG.get(k);if(!x)PG.set(k,x={g,date:r.date,lab:[r.ptype,r.per].filter(Boolean).join(' ')||'급여',n:new Set(),w:0,s:0});x.n.add(r.emp);x.w+=payGross(r);x.s+=payERm(r,LCV)});
+  cedRows(p).forEach(c=>{const g=MFG_DEPTS.includes(c.dept)?'제조원가':SGA_DEPTS.includes(c.dept)?'판매비와관리비':null;if(!g)return;const k=g+'|ced|'+c.date+'|'+c.kind;let x=PG.get(k);if(!x)PG.set(k,x={g,date:c.date,lab:c.ym+(c.kind==='inf'?' INFONAVIT·RCV':' IMSS')+' cédula',n:new Set(),w:0,s:0});x.s+=cedER(c)});
+  PG.forEach(x=>{const o={src:'payroll',memo:x.n.size?`${x.lab} · ${x.n.size}명`:x.lab,party:'',ctr:'급여지급내역'};post(acc(x.g,x.g==='제조원가'?'노무비 (급여)':'급여','dr'),x.date,x.w,0,o);post(acc(x.g,'법정복리비','dr'),x.date,x.s,0,Object.assign({},o,{ctr:'회사부담금 (IMSS·RCV·Infonavit·ISN)'}))});
+  // 급여 예수금·회사부담금 발생 (운영 시작 전달 급여부터, 회차별로 묶음)
+  const PQ=new Map(),pf=payAccFrom();(DB.payroll||[]).forEach(r=>{if(!validD(r.date)||r.date>p.end)return;const v=payAccOf(r,LCV);if(!v)return;const k=r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PQ.get(k);if(!x)PQ.set(k,x={date:r.date,lab:[r.ptype,r.per].filter(Boolean).join(' ')||'급여',wh:0,ss:0,isn:0});x.wh+=v.wh;x.ss+=v.ss;x.isn+=v.isn||0});
+  taxAdjRows().forEach(a=>{if(a.date>p.end)return;const o={src:'payroll',party:'SAT',ctr:a.decl?'세금 신고서':'외상매입 원천징수'};if(a.isr||a.other)post(acc('부채','예수금','cr'),a.date,0,a.isr+a.other,Object.assign({memo:a.ym+(a.decl?' 신고 기준 조정 (급여 ISR '+plain(a.isr)+' · 용역 ISR·IVA Ret '+plain(a.other)+')':' 용역·운송 ISR·IVA Ret')},o));if(a.isn)post(acc('부채','미지급 급여세','cr'),a.date,0,a.isn,Object.assign({},o,{party:'주정부',memo:a.ym+' ISN 신고 기준 조정'}))});
+  cedRows().forEach(c=>{if(c.date>p.end||c.date<(payAccPrev()||pf))return;const k=c.date+'|ced|'+c.kind;let x=PQ.get(k);if(!x)PQ.set(k,x={date:c.date,lab:c.ym+(c.kind==='inf'?' INFONAVIT·RCV':' IMSS')+' cédula',wh:0,ss:0,isn:0});x.wh+=c.imss+c.infon;x.ss+=cedER(c)});
+  PQ.forEach(x=>{const o={src:'payroll',party:'',ctr:'급여지급내역'};post(acc('부채','예수금','cr'),x.date,0,x.wh,Object.assign({memo:x.lab+' · ISR·IMSS·Infonavit 공제'},o));post(acc('부채','미지급 사회보험료','cr'),x.date,0,x.ss,Object.assign({memo:x.lab+' · IMSS·RCV·Infonavit 회사부담'},o));post(acc('부채','미지급 급여세','cr'),x.date,0,x.isn,Object.assign({memo:x.lab+' · ISN 급여세'},o))});
+  // 퇴직정산(finiquito): 비용(지급 합계 − 저축기금 근로자분) 차변, ISR·IMSS 공제는 예수금 대변
+  finiqRows().forEach(r=>{if(r.date>p.end)return;const mf=(r.dept||'생산')!=='관리',o={src:'payroll',memo:`퇴직정산 ${r.no?'#'+r.no+' ':''}${r.name||''}`,party:r.name||'',ctr:'퇴직정산 (finiquito)'};
+    if(inP(r,p))post(acc(mf?'제조원가':'판매비와관리비','퇴직급여','dr'),r.date,finiqExp(r),0,o);if(r.date>=pf&&finiqWh(r))post(acc('부채','예수금','cr'),r.date,0,finiqWh(r),Object.assign({},o,{memo:o.memo+' · ISR·IMSS 공제'}))});
   (DB.hq||[]).forEach(r=>{if(!inP(r,p))return;const t=mx(r,'amount'),m=t*hqPct(r),o={src:'hq',rid:r.id,memo:r.item||'',party:r.payee||'',ctr:'본사 청구',fc:fc(r,+r.amount||0)};post(acc('제조원가','본사관리비 배부','dr'),r.date,m,0,o);post(acc('판매비와관리비','본사관리비 배부','dr'),r.date,t-m,0,o)});
   // 월별 계산분: 감가상각 · 제수당 · 이자
   const fa=acc('자산','감가상각누계액','cr');fa.fixOpen=1;fa.open=sumBy(DB.assets.filter(r=>validD(r.acq)&&r.acq<p.start),r=>assetAccum(r,addDs(p.start,-1)));
@@ -2381,7 +2550,7 @@ const FSD_PL={sales:['매출액',fsdA('매출|제품매출')],
   finExp:['금융비용',fsdG('영업외비용')],interest:['이자비용 (차입금현황)',fsdA('영업외비용|이자비용')],fxLoss:['외환차손 (US$ 외상 결제)',fsdA('영업외비용|외환차손'),e=>e.src==='fs'],fxtLoss:['외화환산손실',fsdA('영업외비용|외화환산손실')],
   othExp:['기타 영업외비용',a=>a.g==='영업외비용'&&a.n!=='이자비용'&&a.n!=='외화환산손실',e=>e.src!=='fs'],cogs:['매출원가',fsdG('제조원가'),null,'아래 거래는 당기 제조비용(재료 매입·노무비·제조경비)입니다. 재고 증감을 반영한 매출원가 계산은 다음과 같습니다',p=>{const m=mfgCalc(p);return [['기초원재료',m.begRM],['당기재료매입',m.purch],['기말원재료',-m.endRM],['노무비',m.labor],['제조경비',m.overhead],['기초제품',m.begFG],['기말제품',-m.endFG],['매출원가',m.cogs,1]]}]};
 const FSD_BS={cashBal:['현금및현금성자산',a=>a.n.startsWith('보통예금 · ')],ar:['매출채권 (외상매출)',fsdA('자산|외상매출금')],fixed:['유형자산 장부가액',a=>a.n.startsWith('유형자산 · ')||a.n==='감가상각누계액'],
-  ap:['매입채무 (외상매입)',fsdA('부채|외상매입금')],stLoan:['단기차입금 (경리자료)',fsdA('부채|단기차입금')],dep:['예수금 (경리자료)',fsdA('부채|예수금')],loans:['차입금 (차입금현황)',fsdA('부채|차입금')]};
+  ap:['매입채무 (외상매입)',fsdA('부채|외상매입금')],stLoan:['단기차입금 (경리자료)',fsdA('부채|단기차입금')],dep:['예수금',fsdA('부채|예수금')],ssLiab:['미지급 사회보험료 (회사부담금)',fsdA('부채|미지급 사회보험료')],isnLiab:['미지급 급여세 (ISN)',fsdA('부채|미지급 급여세')],loans:['차입금 (차입금현황)',fsdA('부채|차입금')]};
 const FSD_M={rm:['원재료비',fsdA('제조원가|원·부재료 매입 (입고)'),null,'재고액은 재고조사 평가액이고, 아래 거래는 당기 매입분입니다',p=>{const m=mfgCalc(p);return [['기초원재료',m.begRM],['당기재료매입',m.purch],['기말원재료',-m.endRM],['원재료비',m.rm,1]]}],purch:['당기재료매입액',fsdA('제조원가|원·부재료 매입 (입고)')],
   labor:['노무비',fsdA('제조원가|노무비 (급여)','제조원가|노무비','제조원가|법정복리비','제조원가|제수당')],wage:['급상여(제)',fsdA('제조원가|노무비 (급여)','제조원가|노무비')],social:['법정복리비(제)',fsdA('제조원가|법정복리비')],allow:['제수당(제)',fsdA('제조원가|제수당')],
   overhead:['제조경비',a=>a.g==='제조원가'&&!['원·부재료 매입 (입고)','노무비 (급여)','노무비','법정복리비','제수당'].includes(a.n)],dep:['감가상각비(제)',fsdA('제조원가|감가상각비')],hq:['본사관리비 배부(제)',fsdA('제조원가|본사관리비 배부')]};
@@ -2430,6 +2599,8 @@ function fsPage(){
   const tot=k=>sumBy(I.map((x,i)=>cv(+x[k]||0,i)),v=>v);
   const plRow=(l,k,cls='')=>`<tr class="${cls}${FSD_PL[k]?' fsd':''}"${FSD_PL[k]?` data-fsd="p:${k}" title="눌러서 상세 내역 보기"`:''}><td>${l}</td>${I.map((x,i)=>`<td class="n${x[k]<0?' neg':''}">${mo(cv(x[k],i))}</td>`).join('')}${multi?`<td class="n sum${tot(k)<0?' neg':''}">${mo(tot(k))}</td>`:''}</tr>`;
   const bsRow=(l,k,cls='')=>`<tr class="${cls}${FSD_BS[k]?' fsd':''}"${FSD_BS[k]?` data-fsd="b:${k}" title="눌러서 상세 내역 보기"`:''}><td>${l}</td>${B.map((x,i)=>`<td class="n${x[k]<0?' neg':''}">${mo(cv(x[k],i))}</td>`).join('')}</tr>`;
+  const rcK=Object.keys(RC_LBL).filter(k=>B.some(x=>x.rc&&x.rc[k])),rcRow=(k,sg)=>B.some(x=>x.rc&&x.rc[k]&&Math.sign(x.rc[k])===sg)?`<tr class="ind"><td>${esc(RC_LBL[k])}</td>${B.map((x,i)=>{const v=x.rc&&x.rc[k]&&Math.sign(x.rc[k])===sg?sg*x.rc[k]:0;return `<td class="n">${v?mo(cv(v,i)):'<span class="muted">–</span>'}</td>`}).join('')}</tr>`:'';
+  const eqRow=(l,f,cls='ind')=>`<tr class="${cls}"><td>${l}</td>${B.map((x,i)=>{const v=f(x);return v==null?'<td class="n"><span class="muted">–</span></td>':`<td class="n${v<0?' neg':''}">${mo(cv(v,i))}</td>`}).join('')}</tr>`,hasRc=B.some(x=>x.opDate);
   const head=(cols,sum)=>`<thead><tr><th>계정</th>${cols.map(c=>`<th class="n">${esc(c)}</th>`).join('')}${sum?'<th class="n sum">합계</th>':''}</tr></thead>`;
   return `<div class="content">
     <div class="card"><header><h2>손익계산서</h2><span class="meta">${esc(P.map(p=>p.label).join(' · '))}${KW?` · 원화 환산 (${P.map((p,i)=>`${p.end.slice(0,4)}년 1 MXN = ${kr[i]}원${krwFix(p.end)?' 고정':''}`).filter((v,i,a)=>a.indexOf(v)===i).join(', ')})`:''}</span></header><div class="tw"><table class="stmt">
@@ -2441,9 +2612,11 @@ function fsPage(){
       ${plRow('이자비용 (차입금현황)','interest','ind')}${plRow('외환차손 (US$ 외상 결제)','fxLoss','ind')}${plRow('외화환산손실 (기말 환율 평가)','fxtLoss','ind')}${plRow('기타 영업외비용 (경리자료 · 송금수수료)','othExp','ind')}${plRow('법인세차감전이익','pre','sub')}${plRow('법인세비용 (ISR 30%, 법인세 화면)','tax','ind')}${plRow('당기순이익','ni','total')}</tbody></table></div></div>
     <div class="card"><header><h2>재무상태표</h2><span class="meta">각 기간 말일 기준 (진행 중인 기간은 오늘 기준)</span></header><div class="tw"><table class="stmt">
       ${head(P.map(p=>p.label+' 말'),false)}<tbody>
-      ${bsRow('자산 총계','assets','sub')}${bsRow('현금및현금성자산','cashBal','ind')}${bsRow('매출채권 (외상매출)','ar','ind')}${bsRow('재고자산 (원·부자재·제품, 재고조사 평가)','inv','ind')}${bsRow('유형자산 장부가액','fixed','ind')}${bsRow('부가세 대급금 (미지급 매입분 IVA)','vatRec','ind')}${bsRow('선급금 (Factura 전 선지급 잔액)','prepaid','ind')}
-      ${bsRow('부채 총계','liab','sub')}${bsRow('매입채무 (외상매입)','ap','ind')}${bsRow('단기차입금 (경리자료)','stLoan','ind')}${bsRow('예수금 (경리자료)','dep','ind')}${bsRow('차입금 (차입금현황)','loans','ind')}${bsRow('미지급 인건비 (미지급금)','accr','ind')}${bsRow('부가세 예수금·미납부 (IVA)','vatLiab','ind')}${bsRow('미지급 법인세 (ISR, − 는 선급)','citLiab','ind')}
-      ${bsRow('자본 총계','equity','total')}</tbody></table></div></div>
+      ${bsRow('자산 총계','assets','sub')}${bsRow('현금및현금성자산','cashBal','ind')}${bsRow('매출채권 (외상매출)','ar','ind')}${bsRow('재고자산 (원·부자재·제품, 재고조사 평가)','inv','ind')}${bsRow('유형자산 장부가액','fixed','ind')}${bsRow('부가세 대급금 (미지급 매입분 IVA)','vatRec','ind')}${bsRow('선급금 (Factura 전 선지급 잔액)','prepaid','ind')}${rcK.map(k=>rcRow(k,1)).join('')}
+      ${bsRow('부채 총계','liab','sub')}${bsRow('매입채무 (외상매입)','ap','ind')}${bsRow('단기차입금 (경리자료)','stLoan','ind')}${bsRow('예수금 (ISR·IMSS·Infonavit 근로자분)','dep','ind')}${bsRow('미지급 사회보험료 (IMSS·RCV·Infonavit 회사부담금)','ssLiab','ind')}${bsRow('미지급 급여세 (ISN 주정부)','isnLiab','ind')}${bsRow('차입금 (차입금현황)','loans','ind')}${bsRow('미지급 인건비 (미지급금)','accr','ind')}${bsRow('부가세 예수금·미납부 (IVA)','vatLiab','ind')}${bsRow('미지급 법인세 (ISR, − 는 선급)','citLiab','ind')}${rcK.map(k=>rcRow(k,-1)).join('')}
+      ${bsRow('자본 총계','equity','total')}${hasRc?`${eqRow(`기초 자본 (${esc(addDs(OP_START(),-1))} 자산 − 부채)`,x=>x.opDate?x.eq0:null)}${eqRow(`운영 시작(${esc(OP_START())}) 후 당기순이익`,x=>x.opDate?x.niCum:null)}${eqRow('외화환산 조정 (재무상태표는 현재 환율 평가)',x=>x.opDate?x.oci:null)}
+      ${eqRow('대차 검증 (자산 − 부채 − 자본)',x=>x.opDate?x.bsDiff:null,'sub')}`:''}</tbody></table></div>
+      ${hasRc?`<div class="body"><p class="note">운영 시작 전날 자산 − 부채를 기초 자본으로 두고, 그 뒤 거래를 차변·대변으로 풀어 맞춥니다. 화면마다 인식 기준이 달라 생기는 금액(출고와 Factura, 급여 발생과 지급, 이자 발생과 지급 등)은 위의 대사 계정으로 보여 줍니다. 외상매출·외상매입·차입금 잔액은 그 날짜까지 연결된 입출금 기준입니다.</p></div>`:''}</div>
     <div class="card"><div class="body" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
       ${BANKS().map((b,i)=>`<span style="font-size:12px;color:var(--muted)">기초 현금 · ${esc(b.name)}${b.cur==='USD'?' (US$)':''}</span><input class="cell n" type="number" step="any" data-bankopen="${i}" value="${+b.open||0}" style="width:150px">`).join('')}
       <span style="font-size:12px;color:var(--muted);margin-left:12px">현재 환율 1 US$ = ${FX()} (왼쪽 메뉴 아래에서 변경)</span></div></div>
@@ -2646,29 +2819,103 @@ function deptPayCard(p){
     ${un.length?`<tr><td><span class="pill bad">부서 없음</span></td><td>반영 안 됨 · 부서를 지정하세요</td><td class="n">${uniq(un.map(r=>r.emp)).length}명</td><td class="n">${money(sumBy(un,payGross))}</td><td class="n">${money(sumBy(un,payER))}</td><td class="n">${money(sumBy(un,r=>payGross(r)+payER(r)))}</td></tr>`:''}
     </tbody></table></div><div class="body"><p class="note">기간 안에 급여지급내역이 하나도 없으면 인원관리의 일급 × 근무일수로 추정합니다.</p></div></div>`;
 }
+// 결산: 예수금·미지급 사회보험료 발생과 IMSS/INFONAVIT 납부 대사 (기간 말 잔액)
+// 원천징수·회사부담금: 월(급여 지급일 기준) × 부서별 묶음. 체크해서 합계를 보고, 지급 완료하면 경리자료에 납부처별 출금 전표(SAT 예수금 · IMSS/INFONAVIT 사회보험료 · 주정부 급여세)를 만듦
+const PT_K=['isr','imss','infon','imssPat','rcv','infPat','isn'];let PTROWS=new Map();
+const ptWh=x=>x.isr+x.imss+x.infon,ptEr=x=>x.imssPat+x.rcv+x.infPat+x.isn,ptTot=x=>ptWh(x)+ptEr(x);
+// cédula가 있는 달은 IMSS·RCV·Infonavit 칸을 cédula 금액으로 바꿈 (ISR·ISN은 급여지급내역). 2개월분 INFONAVIT cédula는 끝 달에 넣고 앞 달 몫은 0
+function ptGroup(p){const G=new Map(),CV=cedCov(),nx=(ym,d)=>{const k=ym+'|'+d;let x=G.get(k);if(!x)G.set(k,x={id:k,ym,dept:d,n:new Set(),cn:0,ced:'',isr:0,imss:0,infon:0,imssPat:0,rcv:0,infPat:0,isn:0});return x};
+  const T=taxMon(),q={start:addDs(p.start,-PAY_LAG),end:p.end};(DB.payroll||[]).filter(r=>inP(r,q)).forEach(r=>{const d=r.dept||'부서 없음',ym=String(r.date).slice(0,7),py=payYm(r);
+    if(inP(r,p)){const x=nx(ym,d);x.n.add(r.code||r.emp);['imss','infon','imssPat','rcv','infPat'].forEach(f=>{if(!cvx(CV,r.date,f))x[f]+=mx(r,f)})}
+    const pdt=payDt(r);if(pdt>=p.start&&pdt<=p.end){const t=T[py]||{},x=nx(py,d);x.isr+=mx(r,'isr')*(t.isrF||1);x.isn+=mx(r,'isn')*(t.isnF||1);if(t.decl)x.decl=1}});
+  cedRows(p).forEach(c=>{const x=nx(c.ym,c.dept);x.cn=Math.max(x.cn,c.n);x.ced=x.ced?'imss+inf':c.kind;['imss','imssPat','rcv','infPat','infon'].forEach(f=>x[f]+=c[f])});
+  G.forEach(x=>{if(CV[x.ym])x.ced=x.ced||'0'});return G}
+const ptOther=yms=>sumBy(uniq(yms),y=>{const t=taxMon()[y];return t?t.other:0});
+function ptRows(p){const G=ptGroup(p);
+  const L=[...G.values()].sort((a,b)=>a.ym<b.ym?1:a.ym>b.ym?-1:(DEPTS.indexOf(a.dept)+99)%99-(DEPTS.indexOf(b.dept)+99)%99);PTROWS=new Map(L.map(x=>[x.id,x]));return L}
+// 지급 상태: DB.ptPay[key] = 묶음 id, DB.ptBatch[id] = {date,bank,keys,nocash}. 경리자료 전표가 지워지면 미지급으로 돌아감
+const ptBatchOf=k=>{if(String(k).slice(0,7)<payAccFrom().slice(0,7))return {id:'',pre:1};const id=(DB.ptPay||{})[k],B=id&&(DB.ptBatch||{})[id];if(!B)return null;
+  if(B.adopt){if(!(B.cashIds||[]).some(i=>DB.cash.some(c=>c.id===i)))return null}else if(!B.nocash&&!DB.cash.some(c=>c.linkMod==='paytax'&&c.link===id))return null;return Object.assign({id},B)};
+const ptCash=(id,B)=>DB.cash.filter(c=>(c.linkMod==='paytax'&&c.link===id)||(B&&(B.cashIds||[]).includes(c.id)));
+// 경리자료 대사: 운영 시작 달부터 지급 표시가 없는 달은 경리자료에 이미 등록한 납부 전표를 찾아 그 달 전 부서를 지급 완료로 연결 (전표는 새로 만들지 않음)
+//  IMSS/INFONAVIT = 유동부채 · 사회보험료 납부 중 대상 월이 그 달인 것, SAT = 유동부채 · 예수금(거래처 SAT) 다음 달 출금, ISN = 유동부채 · 급여세 납부 다음 달 출금
+function ptAuto(){const f=payAccFrom().slice(0,7),used=new Set(),G=ptGroup({start:payAccFrom(),end:TODAY});let ch=0;
+  Object.values(DB.ptBatch||{}).forEach(B=>(B.cashIds||[]).forEach(i=>used.add(i)));DB.cash.forEach(c=>{if(c.linkMod==='paytax')used.add(c.id)});
+  uniq([...G.values()].map(x=>x.ym)).filter(y=>y>=f&&y<TODAY.slice(0,7)).sort().forEach(ym=>{if((DB.ptAutoOff||{})[ym])return;const keys=[...G.values()].filter(x=>x.ym===ym).map(x=>x.id);if(keys.some(k=>ptBatchOf(k)))return;
+    const nx=ymAdd(ym,1),ok=c=>c.type==='출금'&&!used.has(c.id)&&validD(c.date),ss=DB.cash.filter(c=>ok(c)&&isSSPay(c)&&c.date>ym&&ssSplit(c).ym===ym);if(!ss.length)return;
+    const ot=DB.cash.filter(c=>ok(c)&&String(c.date).slice(0,7)===nx&&(isIsnPay(c)||(c.cat==='유동부채'&&c.account==='예수금'&&/\bSAT\b/i.test(c.party||''))));
+    const L=ss.concat(ot),id='pt'+uid();DB.ptBatch=DB.ptBatch||{};DB.ptPay=DB.ptPay||{};DB.ptBatch[id]={date:L.map(c=>c.date).sort().pop(),bank:'',keys,adopt:1,cashIds:L.map(c=>c.id)};keys.forEach(k=>DB.ptPay[k]=id);L.forEach(c=>used.add(c.id));ch++});
+  if(ch)save();return ch}
+function ptCard(p){const L=ptRows(p),S=selOf('paytax'),n0=v=>v?money(v):'<span class="muted">–</span>';
+  if(!L.length)return `<div class="card"><header><h2>부서별 원천징수 · 회사부담금</h2></header><div class="empty">이 기간에 급여지급내역이 없습니다.</div></div>`;
+  const T=k=>sumBy(L,x=>typeof k==='function'?k(x):x[k]);
+  return `<div class="card"><header class="fhead"><h2>부서별 원천징수 · 회사부담금</h2><span class="meta">${esc(p.label)} · 급여 지급일이 속한 달 기준 · ISR·ISN은 급여 지급일(기간 끝 + 5일)이 속한 달 · 확정 표시는 작업폴더 cédula·신고서 금액</span>
+    <div class="selwrap"><button class="btn primary" data-ptpay="1">지급 완료</button><div class="selsum" data-selsum="paytax" aria-live="polite"></div></div></header>
+    <div class="tw frz"><table data-seltbl="paytax"><thead><tr><th class="ck" rowspan="2"><input type="checkbox" data-selall="paytax" aria-label="전체 선택"></th><th rowspan="2">월</th><th rowspan="2">부서</th><th class="n" rowspan="2">인원</th>
+      <th colspan="4" class="grp">원천징수 (예수금)</th><th colspan="5" class="grp">회사부담금</th><th class="n" rowspan="2">납부 합계</th><th rowspan="2">상태</th></tr>
+      <tr><th class="n">ISR</th><th class="n">IMSS</th><th class="n">Infonavit</th><th class="n">계</th><th class="n">IMSS 사업주</th><th class="n">RCV</th><th class="n">Infonavit 5%</th><th class="n">ISN</th><th class="n">계</th></tr></thead><tbody>
+      ${L.map(x=>{const B=ptBatchOf(x.id);return `<tr data-row="${esc(x.id)}" class="${S.has(x.id)?'sel':''}"><td class="ck"><input type="checkbox" data-selrow="paytax" value="${esc(x.id)}" aria-label="선택"${S.has(x.id)?' checked':''}></td><td class="mono">${esc(x.ym)}${x.ced||x.decl?` <span class="muted small" title="${[x.ced?'IMSS·RCV·Infonavit = cédula':'',x.decl?'ISR·ISN = 신고서':''].filter(Boolean).join(' · ')}">확정</span>`:''}</td><td>${deptTag(x.dept)}</td><td class="n">${x.n.size||x.cn}명</td>
+        <td class="n">${n0(x.isr)}</td><td class="n">${n0(x.imss)}</td><td class="n">${n0(x.infon)}</td><td class="n"><b>${money(ptWh(x))}</b></td><td class="n">${n0(x.imssPat)}</td><td class="n">${n0(x.rcv)}</td><td class="n">${n0(x.infPat)}</td><td class="n">${n0(x.isn)}</td><td class="n"><b>${money(ptEr(x))}</b></td><td class="n"><b>${money(ptTot(x))}</b></td>
+        <td>${B&&B.pre?'<span class="pill good" title="운영 시작 전 급여 · 이미 납부한 것으로 봄">지급 완료</span>':B?`<button type="button" class="stpill" data-ptview="${esc(B.id)}" title="${esc(B.date)} 지급${B.adopt?' · 경리자료 전표와 연결':''} · 눌러서 전표 보기·취소"><span class="pill good">지급 완료</span></button>`:'<span class="pill warn">미지급</span>'}</td></tr>`}).join('')}
+      </tbody><tfoot><tr class="total"><td></td><td>합계</td><td></td><td></td>${['isr','imss','infon',ptWh,'imssPat','rcv','infPat','isn',ptEr,ptTot].map(k=>`<td class="n"><b>${money(T(k))}</b></td>`).join('')}<td></td></tr></tfoot></table></div></div>`}
+function ptSelSum(el){const rs=[...selOf('paytax')].map(k=>PTROWS.get(k)).filter(Boolean);if(!rs.length){el.innerHTML='';return}
+  el.innerHTML=`<span>선택 ${rs.length}건</span><span>원천징수 <b>${money(sumBy(rs,ptWh))}</b></span><span>회사부담 <b>${money(sumBy(rs,ptEr))}</b></span><span>납부 합계 <b>${money(sumBy(rs,ptTot))}</b></span>`}
+// 납부처별 금액: SAT(ISR) · IMSS/INFONAVIT(근로자분+사업주·RCV·Infonavit) · 주정부(ISN)
+const ptParts=rs=>{const s=k=>sumBy(rs,x=>x[k]),ot=ptOther(rs.map(x=>x.ym));return {satPay:s('isr'),satOth:ot,sat:s('isr')+ot,ssWh:s('imss')+s('infon'),ssEr:s('imssPat')+s('rcv')+s('infPat'),isn:s('isn')}};
+function ptPayModal(){const keys=modal.keys||[],rs=keys.map(k=>PTROWS.get(k)).filter(Boolean),P=ptParts(rs),yms=uniq(rs.map(x=>x.ym)).sort(),bn=bankNames('MXN').length?bankNames('MXN'):bankNames();
+  const d0=(()=>{const y=yms[yms.length-1];if(!y)return TODAY;const x=new Date(+y.slice(0,4),+y.slice(5,7),17);return ds(x)<TODAY?ds(x):TODAY})();
+  return `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><form data-ptpayf="1"><header><h3 id="mt">원천징수·회사부담금 지급 완료</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
+    <div class="mbody" style="display:grid;gap:14px"><div style="font-size:13px">${yms.join(', ')} · ${uniq(rs.map(x=>x.dept)).join(', ')} · ${rs.length}건</div>
+      <table class="tight"><thead><tr><th>납부처</th><th>분류 · 계정</th><th class="n">금액 (MXN)</th></tr></thead><tbody>
+      <tr><td>SAT · ISR 원천세<br><span class="muted small">급여 ISR ${plain(P.satPay)} · 용역 ISR·IVA Ret ${plain(P.satOth)}</span></td><td>유동부채 · 예수금</td><td class="n">${money(P.sat)}</td></tr>
+      <tr><td>IMSS/INFONAVIT</td><td>유동부채 · 사회보험료 납부<br><span class="muted small">근로자분 ${plain(P.ssWh)} · 회사부담 ${plain(P.ssEr)}</span></td><td class="n">${money(P.ssWh+P.ssEr)}</td></tr>
+      <tr><td>주정부 · ISN 급여세</td><td>유동부채 · 급여세 납부</td><td class="n">${money(P.isn)}</td></tr>
+      <tr class="total"><td><b>합계</b></td><td></td><td class="n"><b>${money(P.sat+P.ssWh+P.ssEr+P.isn)}</b></td></tr></tbody></table>
+      <div class="form"><label>지급일<input type="date" name="sdate" value="${d0}" required></label><label>지급 은행<select name="sbank" required>${bn.map(n=>`<option${n===bankFor('MXN')?' selected':''}>${esc(n)}</option>`).join('')}</select></label></div>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px"><input type="checkbox" name="snocash" style="margin-top:2px"><span>이미 경리자료에 납부 전표가 있음 · 지급 완료로 표시만 하고 전표는 만들지 않음</span></label>
+      <p class="note" style="margin:0">확인하면 경리자료에 납부처별 출금 전표(최대 3건)가 만들어지고, 결산에서 예수금·미지급 사회보험료·미지급 급여세가 줄어듭니다.</p></div>
+    <footer><button type="button" class="btn" data-close="1">취소</button><button type="submit" class="btn primary">지급 확인</button></footer></form></div></div>`}
+function ptViewModal(){const id=modal.id,B=(DB.ptBatch||{})[id];if(!B){modal=null;return ''}const L=ptCash(id,B);
+  const rs=(B.keys||[]).map(k=>PTROWS.get(k)).filter(Boolean),P=ptParts(rs),pd=f=>sumBy(L.filter(f),c=>mx(c,'amount')),cmp=[['SAT · ISR (급여 '+plain(P.satPay)+' + 용역 ISR·IVA Ret '+plain(P.satOth)+')',P.sat,pd(c=>c.account==='예수금')],['IMSS/INFONAVIT',P.ssWh+P.ssEr,pd(isSSPay)],['주정부 · ISN',P.isn,pd(isIsnPay)]];
+  return `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">원천징수·회사부담금 지급 내역</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
+    <div class="mbody" style="display:grid;gap:12px"><div style="font-size:13px">${esc(B.date)} · ${(B.keys||[]).map(k=>esc(k.replace('|',' ')).replace(/ /,' · ')).join(', ')}</div>
+    ${L.length?`<table class="tight"><thead><tr><th>지급일</th><th>은행</th><th>분류 · 계정</th><th class="n">금액</th><th></th></tr></thead><tbody>${L.map(c=>`<tr><td>${esc(c.date)}</td><td>${esc(bankOf(c))}</td><td>${esc(c.cat)} · ${esc(c.account)}</td><td class="n">${money(+c.amount||0)}</td><td><button type="button" class="act" data-cashgo="${c.id}">경리자료 →</button></td></tr>`).join('')}</tbody></table>`:'<p class="note" style="margin:0">지급 완료로 표시만 했습니다 (경리자료 전표 없음).</p>'}
+    ${B.adopt&&rs.length===(B.keys||[]).length?`<table class="tight"><thead><tr><th>납부처</th><th class="n">계산 (급여·cédula)</th><th class="n">경리자료</th><th class="n">차이</th></tr></thead><tbody>${cmp.map(([a,c,d])=>`<tr><td>${a}</td><td class="n">${money(c)}</td><td class="n">${money(d)}</td><td class="n">${Math.abs(d-c)<0.01?'<span class="pill good">일치</span>':money(d-c)}</td></tr>`).join('')}</tbody></table>`:''}
+    <p class="note" style="margin:0">${B.adopt?'이미 경리자료에 있던 납부 전표와 연결해 지급 완료로 표시했습니다. 지급 취소를 누르면 표시만 풀리고 경리자료 전표는 그대로 남습니다.':'지급 취소를 누르면 지급 완료 표시와 연결된 경리자료 전표가 함께 지워집니다.'}</p></div>
+    <footer><button type="button" class="btn danger" data-ptundo="${esc(id)}">지급 취소</button><button type="button" class="btn primary" data-close="1">닫기</button></footer></div></div>`}
+function ssCard(p){const end=minS(p.end,TODAY),L=payLiab(end),f=payAccFrom(),S=DB.cash.filter(r=>isSSPay(r)&&r.type==='출금'&&validD(r.date)&&r.date>=f&&r.date<=end).sort((a,b)=>a.date<b.date?-1:1);
+  const isr=sumBy(DB.cash.filter(r=>r.cat==='유동부채'&&r.account==='예수금'&&validD(r.date)&&r.date>=f&&r.date<=end),r=>(r.type==='입금'?-1:1)*mx(r,'amount'));
+  const P=(DB.payroll||[]).filter(r=>validD(r.date)&&r.date>=f&&r.date<=end),isrAcc=L.isrAcc+L.othAcc,wsAcc=L.whAcc-isrAcc,pf=payAccPrev();
+  return `<div class="card"><header><h2>예수금 · 회사부담금 결산</h2><span class="meta">${f.slice(0,7)} 급여부터${pf?` (RCV·Infonavit은 ${pf.slice(0,7)}부터)`:''} · ${end} 기준 · IMSS/INFONAVIT 납부는 비용이 아니라 아래 부채를 갚는 것으로 반영</span></header><div class="tw"><table>
+    <thead><tr><th>구분</th><th class="n">급여에서 발생</th><th class="n">납부</th><th class="n">잔액 (재무상태표)</th></tr></thead><tbody>
+    <tr><td>예수금 · ISR·IVA Ret (SAT)<br><span class="muted small">급여 ISR ${plain(L.isrAcc)} + 용역 ISR·IVA Ret ${plain(L.othAcc)} · 급여 지급월 기준</span></td><td class="n">${money(isrAcc)}</td><td class="n">${money(isr)}</td><td class="n"><b>${money(isrAcc-isr)}</b></td></tr>
+    <tr><td>예수금 · IMSS 근로자분 + Infonavit 대출</td><td class="n">${money(wsAcc)}</td><td class="n">${money(L.whPaid)}</td><td class="n"><b>${money(wsAcc-L.whPaid)}</b></td></tr>
+    <tr><td>미지급 사회보험료 · IMSS 사업주분 + RCV + Infonavit 5%</td><td class="n">${money(L.ssAcc)}</td><td class="n">${money(L.ssPaid)}</td><td class="n"><b>${money(L.ssAcc-L.ssPaid)}</b></td></tr>
+    <tr><td>미지급 급여세 · ISN (주정부)</td><td class="n">${money(L.isnAcc)}</td><td class="n">${money(L.isnPaid)}</td><td class="n"><b>${money(L.isnAcc-L.isnPaid)}</b></td></tr></tbody></table></div>
+    ${S.length?`<div class="tw"><table class="tight"><thead><tr><th>납부일</th><th>적요</th><th>대상 월</th><th class="n">납부액</th><th class="n">예수금 (근로자분)</th><th class="n">회사부담금</th></tr></thead><tbody>
+      ${S.map(r=>{const x=ssSplit(r);return `<tr><td>${esc(r.date)}</td><td>${esc(r.memo||r.party||'')}</td><td>${esc(x.ym)}${+x.ym.slice(5)%2===0?' <span class="muted small">(RCV·Infonavit 2개월)</span>':''}</td><td class="n">${money(mx(r,'amount'))}</td><td class="n">${money(x.wh)}</td><td class="n">${money(x.er)}</td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty">경리자료에 IMSS/INFONAVIT 납부(유동부채 · 사회보험료 납부)가 아직 없습니다.</div>`}
+    <div class="body"><p class="note">납부액은 대상 월 급여의 근로자분(IMSS·Infonavit 대출)과 회사부담금(IMSS 사업주·RCV·Infonavit 5%) 비율로 나눕니다. 짝수 달 납부는 2개월 단위 RCV·Infonavit 몫을 앞 달까지 포함합니다.</p></div></div>`}
+function finiqCard(p){const R=finiqRows().filter(r=>inP(r,p)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:String(a.no).localeCompare(String(b.no)));if(!R.length)return '';const T=k=>sumBy(R,r=>+r[k]||0);
+  return `<div class="card"><header><h2>퇴직정산 (finiquito)</h2><span class="meta">${R.length}명 · ${esc(p.label)}</span></header><div class="tw"><table class="tight"><thead><tr><th>지급일</th><th>No</th><th>이름</th><th>부서</th><th class="n">지급 합계</th><th class="n">ISR</th><th class="n">IMSS</th><th class="n">실지급</th><th class="n">저축기금 근로자분</th><th class="n">퇴직비용</th></tr></thead><tbody>
+    ${R.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.no||'')}</td><td>${esc(r.name||'')}</td><td>${esc(r.dept||'생산')}</td><td class="n">${money(+r.perc||0)}</td><td class="n">${money(+r.isr||0)}</td><td class="n">${money(+r.imss||0)}</td><td class="n">${money((+r.perc||0)-finiqWh(r))}</td><td class="n">${money(+r.fe||0)}</td><td class="n">${money(finiqExp(r))}</td></tr>`).join('')}
+    <tr class="total"><td>합계</td><td></td><td></td><td></td><td class="n"><b>${money(T('perc'))}</b></td><td class="n"><b>${money(T('isr'))}</b></td><td class="n"><b>${money(T('imss'))}</b></td><td class="n"><b>${money(T('perc')-T('isr')-T('imss'))}</b></td><td class="n"><b>${money(T('fe'))}</b></td><td class="n"><b>${money(sumBy(R,finiqExp))}</b></td></tr></tbody></table></div>
+    <div class="body"><p class="note">작업폴더 퇴직정산의 계산서·recibo 기준입니다. 퇴직비용 = 지급 합계 − 저축기금 근로자분(급여에서 공제해 둔 근로자 돈 반환)으로 생산은 제조원가 퇴직급여, 관리는 판관비 퇴직급여로 잡고, ISR·IMSS 공제분은 예수금으로 쌓습니다. 같은 날 경리자료의 FINIQUITO·퇴직정산 출금은 지급으로만 봅니다.</p></div></div>`}
 function paytaxPage(p){
-  const rows=DB.payroll.filter(r=>inP(r,p)), t=k=>sumBy(rows,M(k)), ret=t('isr'), sua=t('imss')+t('imssPat')+t('rcv')+t('infPat')+t('infon');
-  const by={};rows.forEach(r=>{const k=r.emp;const o=by[k]||(by[k]={emp:r.emp,dept:r.dept,n:0,g:0,isr:0,imss:0,infon:0,oded:0,imssPat:0,rcv:0,infPat:0,isn:0});o.n++;o.g+=payGross(r);['isr','imss','infon','oded','imssPat','rcv','infPat','isn'].forEach(k2=>o[k2]+=mx(r,k2))});
-  const L=Object.values(by).sort((a,b)=>DEPTS.indexOf(a.dept)-DEPTS.indexOf(b.dept)||a.emp.localeCompare(b.emp)), S=k=>sumBy(L,k);
-  const wh=o=>o.isr+o.imss+o.infon+o.oded, er=o=>o.imssPat+o.rcv+o.infPat+o.isn;
-  return `<div class="content">${kpiHTML([kv('원천징수 합계',money(sumBy(rows,payDed)),'ISR '+plain(ret),'warn'),kv('IMSS 근로자분',money(t('imss'))),kv('회사부담금 합계',money(sumBy(rows,payER)),'IMSS·RCV·Infonavit·ISN'),kv('총 납부 예정',money(ret+sua+t('isn')),'SAT · SUA · 주정부','bad')])}
-    <div class="card"><header><h2>직원별 원천징수 · 회사부담금</h2><span class="meta">${esc(p.label)} · ${L.length}명 · ${rows.length}건</span></header>${L.length?`<div class="tw"><table>
-      <thead><tr><th rowspan="2">직원</th><th rowspan="2">부서</th><th class="n" rowspan="2">총지급액</th><th colspan="5" class="grp">원천징수 (Deducciones)</th><th colspan="5" class="grp">회사부담금 (Aportaciones patronales)</th></tr>
-      <tr><th class="n">ISR</th><th class="n">IMSS</th><th class="n">Infonavit</th><th class="n">기타</th><th class="n">합계</th><th class="n">IMSS 사업주</th><th class="n">RCV</th><th class="n">Infonavit 5%</th><th class="n">ISN</th><th class="n">합계</th></tr></thead><tbody>
-      ${L.map(o=>`<tr><td>${esc(o.emp)}</td><td>${deptTag(o.dept)}</td><td class="n">${money(o.g)}</td><td class="n">${money(o.isr)}</td><td class="n">${money(o.imss)}</td><td class="n">${money(o.infon)}</td><td class="n">${money(o.oded)}</td><td class="n"><b>${money(wh(o))}</b></td>
-        <td class="n">${money(o.imssPat)}</td><td class="n">${money(o.rcv)}</td><td class="n">${money(o.infPat)}</td><td class="n">${money(o.isn)}</td><td class="n"><b>${money(er(o))}</b></td></tr>`).join('')}
-      </tbody><tfoot><tr><td>합계</td><td></td><td class="n">${money(S('g'))}</td><td class="n">${money(S('isr'))}</td><td class="n">${money(S('imss'))}</td><td class="n">${money(S('infon'))}</td><td class="n">${money(S('oded'))}</td><td class="n">${money(sumBy(L,wh))}</td>
-        <td class="n">${money(S('imssPat'))}</td><td class="n">${money(S('rcv'))}</td><td class="n">${money(S('infPat'))}</td><td class="n">${money(S('isn'))}</td><td class="n">${money(sumBy(L,er))}</td></tr></tfoot></table></div>`:'<div class="empty">이 기간에 급여지급내역이 없습니다.</div>'}</div>
+  ptAuto();const G=[...ptGroup(p).values()], t=k=>sumBy(G,x=>x[k]), ret=t('isr'), sua=t('imss')+t('imssPat')+t('rcv')+t('infPat')+t('infon');
+  return `<div class="content">${kpiHTML([kv('원천징수 합계',money(sumBy(G,ptWh)),'ISR '+plain(ret),'warn'),kv('IMSS 근로자분',money(t('imss'))),kv('회사부담금 합계',money(sumBy(G,ptEr)),'IMSS·RCV·Infonavit·ISN'),kv('총 납부 예정',money(ret+sua+t('isn')),'SAT · SUA · 주정부','bad')])}
+    ${ptCard(p)}
+    ${ssCard(p)}
+    ${finiqCard(p)}
     <div class="card"><header><h2>납부처별 요약</h2><span class="meta">${esc(p.label)}</span></header><div class="tw"><table><thead><tr><th>납부처</th><th>항목</th><th>기한</th><th class="n">금액</th></tr></thead><tbody>
       <tr><td>SAT</td><td>ISR 원천징수 (근로자)</td><td>다음 달 17일</td><td class="n">${money(ret)}</td></tr>
       <tr><td>IMSS (SUA)</td><td>IMSS 근로자분 ${plain(t('imss'))} + 사업주분 ${plain(t('imssPat'))}</td><td>다음 달 17일</td><td class="n">${money(t('imss')+t('imssPat'))}</td></tr>
       <tr><td>IMSS · INFONAVIT (SUA)</td><td>RCV ${plain(t('rcv'))} + Infonavit 5% ${plain(t('infPat'))} + Infonavit 대출 ${plain(t('infon'))}</td><td>2개월마다 17일</td><td class="n">${money(t('rcv')+t('infPat')+t('infon'))}</td></tr>
       <tr><td>주정부</td><td>급여세 ISN</td><td>다음 달 (주마다 다름)</td><td class="n">${money(t('isn'))}</td></tr>
       <tr class="total"><td>합계</td><td></td><td></td><td class="n"><b>${money(ret+sua+t('isn'))}</b></td></tr></tbody></table></div>
-      <div class="body"><p class="note">급여지급내역(lista de raya)에서 모은 금액입니다. 자동 생성분의 회사부담 비율(IMSS ${ER_RATES.imssPat}%, RCV ${ER_RATES.rcv}%, Infonavit ${ER_RATES.infPat}%, ISN ${ER_RATES.isn}%)은 임시값이며, 회사부담금은 재무제표·제조원가의 법정복리비로 반영됩니다.</p></div></div>
+      <div class="body"><p class="note">급여지급내역(lista de raya)에서 모은 금액입니다. 작업폴더 의료보험의 IMSS·INFONAVIT cédula가 들어온 달은 IMSS·RCV·Infonavit를 cédula 금액으로 씁니다. 자동 생성분의 회사부담 비율(IMSS ${ER_RATES.imssPat}%, RCV ${ER_RATES.rcv}%, Infonavit ${ER_RATES.infPat}%, ISN ${ER_RATES.isn}%)은 임시값이며, 회사부담금은 재무제표·제조원가의 법정복리비로 반영됩니다.</p></div></div>
   </div>`;
 }
-MODS.paytax.dash=p=>{const rows=DB.payroll.filter(r=>inP(r,p));return kpiHTML([kv('원천징수 합계',money(sumBy(rows,payDed)),'','warn'),kv('회사부담금 합계',money(sumBy(rows,payER))),kv('총 인건비',money(sumBy(rows,r=>payGross(r)+payER(r))),'총지급 + 회사부담')])};
+MODS.paytax.dash=p=>{const rows=DB.payroll.filter(r=>inP(r,p)),G=[...ptGroup(p).values()];return kpiHTML([kv('원천징수 합계',money(sumBy(G,ptWh)),'','warn'),kv('회사부담금 합계',money(sumBy(G,ptEr))),kv('총 인건비',money(sumBy(rows,r=>payGross(r)+payER(r))),'총지급 + 회사부담')])};
 // Contpaq lista de raya: header names vary by company setup, so columns are matched by pattern
 const RAYA_COLS=[
   ['code',/^(c[oó]d(igo)?|clave|no\.?\s*(de\s*)?emp|n[uú]m(\.|ero)?\s*(de\s*)?emp|n[oº°]\.?$)/i,'코드'],
@@ -3286,6 +3533,7 @@ function pdSync(F){const B=F.querySelector('[data-pdlines]');if(!B)return;B.quer
 function pedTot(F){const o=F.querySelector('[data-pedtot]');if(!o)return;const v=k=>pnum((F.querySelector(`[name="${k}"]`)||{}).value)||0;o.textContent=nf2.format(r2(['igi','piva','dta','prv','ivaprv'].reduce((a,k)=>a+v(k),0)))}
 document.addEventListener('click',e=>{const t=e.target;if(!t.closest)return;const add=t.closest('[data-pdadd]'),del=t.closest('[data-pddel]');if(!add&&!del)return;e.preventDefault();e.stopPropagation();
   const B=t.closest('[data-pdlines]'),F=B.closest('form');if(add){B.querySelector('.lnrows').insertAdjacentHTML('beforeend',pdRow());const n=B.querySelectorAll('.pdrow');n[n.length-1].querySelector('input').focus()}else{t.closest('.pdrow').remove();if(!B.querySelector('.pdrow'))B.querySelector('.lnrows').insertAdjacentHTML('beforeend',pdRow())}pdSync(F)},true);
+document.addEventListener('input',e=>{const F=e.target.form,o=F&&F.querySelector('[data-pedpaycalc]');if(!o||!['pduty','pvat'].includes(e.target.name))return;const v=n=>pnum(F.querySelector(`[name="${n}"]`).value)||0,t=r2(v('pduty')+v('pvat')),b=o.querySelectorAll('b');b[0].textContent=plain(t);b[1].textContent=plain(r2(t-(+o.dataset.pedpaycalc||0)))});
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&t.dataset.pd&&t.form){pdSync(t.form);return}const F=t.form;if(F&&(F.dataset.reg||F.dataset.edit)==='ped')pedTot(F)});
 // 상환 계획 대비 실적: 구분별로 예정일까지의 계획 누계와 (예정일+5일까지) 실제 상환 누계를 비교
 function planEval(plan,pays){const out=new Map(),sum={};['원금','이자'].forEach(k=>{const P=(plan||[]).filter(x=>x.kind===k&&validD(x.date)&&+x.amount>0).sort((a,b)=>a.date<b.date?-1:1),A=(pays||[]).filter(x=>x.kind===k&&validD(x.date));
@@ -3543,7 +3791,7 @@ function pedPayModal(){const r=DB.ped.find(x=>x.id===modal.id);if(!r){modal=null
     <tr><td>부가세</td><td class="muted">IVA ${plain(+r.piva||0)} + IVA/PRV ${plain(+r.ivaprv||0)}</td><td>부가세대급금 · 수입 부가세</td><td class="n"><b>${plain(pedVat(r))}</b></td></tr>
     <tr><td><b>합계</b></td><td></td><td></td><td class="n"><b>${plain(pedTotal(r))}</b></td></tr></tbody></table>`;
   if(P)return `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">수입면장 지급 내역</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
-    <div class="mbody" style="display:grid;gap:12px">${head}${L.length?`<table class="tight"><thead><tr><th>지급일</th><th>은행</th><th>분류 · 계정</th><th class="n">금액</th><th></th></tr></thead><tbody>
+    <div class="mbody" style="display:grid;gap:12px">${head}${P.duty!=null?`<p class="note" style="margin:0">실지급: 관세 ${plain(P.duty)} · 부가세 ${plain(P.vat)} · 합계 ${plain(r2(P.duty+P.vat))} (면장 금액과 차액 ${plain(r2(P.duty+P.vat-pedTotal(r)))})</p>`:''}${L.length?`<table class="tight"><thead><tr><th>지급일</th><th>은행</th><th>분류 · 계정</th><th class="n">금액</th><th></th></tr></thead><tbody>
       ${L.map(c=>`<tr><td>${esc(c.date)}</td><td>${esc(bankOf(c))}</td><td>${esc(c.cat)} · ${esc(c.account)}</td><td class="n">${money(+c.amount||0)}</td><td><button type="button" class="act" data-cashgo="${c.id}">경리자료 →</button></td></tr>`).join('')}</tbody></table>`
       :`<p class="note" style="margin:0">${esc(P.date)} 지급 완료로만 표시했습니다 (운영 시작 전 지급 · 경리자료 전표 없음).</p>`}
       <p class="note" style="margin:0">지급 취소를 누르면 지급 완료 표시와 연결된 경리자료 전표가 함께 지워집니다.</p></div>
@@ -3551,7 +3799,10 @@ function pedPayModal(){const r=DB.ped.find(x=>x.id===modal.id);if(!r){modal=null
   const bn=bankNames('MXN').length?bankNames('MXN'):bankNames(),d0=validD(r.date)?r.date:TODAY;
   return `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><form data-pedpayf="${r.id}"><header><h3 id="mt">수입면장 지급 완료 처리</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
     <div class="mbody" style="display:grid;gap:14px">${head}
-      <div class="form"><label>지급일<input type="date" name="sdate" value="${d0}" required></label><label>지급 은행<select name="sbank" required>${bn.map(n=>`<option${n===bankFor('MXN')?' selected':''}>${esc(n)}</option>`).join('')}</select></label></div>
+      <div class="form"><label>지급일<input type="date" name="sdate" value="${d0}" required></label><label>지급 은행<select name="sbank" required>${bn.map(n=>`<option${n===bankFor('MXN')?' selected':''}>${esc(n)}</option>`).join('')}</select></label>
+        <label>실지급 관세 (IGI·DTA·PRV)<input type="number" step="any" min="0" name="pduty" value="${pedDuty(r)}" required></label><label>실지급 부가세 (IVA·IVA/PRV)<input type="number" step="any" min="0" name="pvat" value="${pedVat(r)}" required></label>
+        <div class="vatcalc" data-pedpaycalc="${pedTotal(r)}" aria-live="polite" style="grid-column:1/-1"><span>실지급 합계</span><b>${plain(pedTotal(r))}</b><span>면장 금액과 차액</span><b>0.00</b></div></div>
+      <p class="muted" style="margin:0;font-size:12px">PAGADO(실제 납부) 금액이 Proforma와 다르면 위 두 칸을 은행에서 실제로 나간 금액으로 고치세요. 경리자료 출금 전표가 이 금액으로 만들어집니다.</p>
       <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px"><input type="checkbox" name="snocash" style="margin-top:2px"${d0<OP_START()?' checked':''}><span>${OP_START().replace(/-/g,'.')} 이전 지급 · 완료로 표시만 하고 경리자료에는 반영하지 않음<br><span class="muted">지급일이 운영 시작일 전이면 자동으로 체크됩니다.</span></span></label>
       <p class="note" style="margin:0">확인하면 경리자료에 출금 전표 2건이 만들어집니다. 관세는 ${esc(cat)} · ${esc(acct)}, 부가세는 부가세대급금 · 수입 부가세입니다.</p></div>
     <footer><button type="button" class="btn" data-close="1">취소</button><button type="submit" class="btn primary">지급 확인</button></footer></form></div></div>`}
@@ -3754,7 +4005,8 @@ const MG_KEYS=['매출액','스크랩','재료비','원부재료','외주비','�
 // 손익표 한 행을 이루는 그 달의 앱 원천 자료 (금액 MXN)
 function mgSrc(key,q){const L=[],A=(r,src,amt,extra)=>L.push(Object.assign({date:r.date||'',src,party:r.vendor||r.customer||r.party||'',item:r.item||r.memo||'',acc:r.account||'',amt},extra||{}));
   const exp=(cat,accs)=>{DB.ap.filter(r=>!isAdv(r)&&r.cat===cat&&accs.includes(r.account)&&inP(r,q)).forEach(r=>A(r,'외상매입',expAmt(r)));
-    DB.cash.filter(r=>r.cat===cat&&accs.includes(r.account)&&inP(r,q)&&!(r.type==='출금'&&isPayCash(r))).forEach(r=>A(r,'경리자료',(r.type==='입금'?-1:1)*expAmt(r)))};
+    DB.cash.filter(r=>r.cat===cat&&accs.includes(r.account)&&inP(r,q)&&!(r.type==='출금'&&isPayCash(r))).forEach(r=>A(r,'경리자료',(r.type==='입금'?-1:1)*expAmt(r)));
+    const fd=cat==='제조비용'&&accs.includes('노무비')?'생산':cat==='판관비용'&&accs.includes('퇴직급여')?'관리':'';if(fd)finiqRows().filter(r=>(r.dept||'생산')===fd&&inP(r,q)).forEach(r=>A({date:r.date,party:r.name,item:'퇴직정산 (지급 − 저축기금 근로자분)',account:'퇴직급여'},'퇴직정산',finiqExp(r)))};
   const pay=depts=>{const G={};(DB.payroll||[]).filter(r=>inP(r,q)&&depts.includes(r.dept)).forEach(r=>{const k=r.date+'|'+(r.ptype||'');const g=G[k]=G[k]||{date:r.date,src:'급여',party:r.ptype||'급여',item:'',acc:'급여 지급',amt:0,n:0};g.amt+=payGross(r)+payER(r);g.n++});Object.values(G).forEach(g=>{g.item=g.n+'명 (지급액+회사부담금)';L.push(g)})};
   const dep=f=>DB.assets.filter(f).forEach(r=>{const v=assetDep(r,q);if(v)A({date:q.end,party:r.name||r.item||'',item:r.item||r.name||''},'자산현황',v,{acc:'감가상각비'})});
   const rm=()=>{DB.inbound.filter(r=>inP(r,q)&&r.check!=='반품').forEach(r=>A(r,'입고현황',lineAmt(r)+(+r.igi||0)+(+r.dta||0)));DB.ap.filter(r=>!isAdv(r)&&inP(r,q)&&isRmRow(r)).forEach(r=>A(r,'외상매입',expAmt(r)));DB.cash.filter(r=>inP(r,q)&&isRmRow(r)&&r.type!=='이체').forEach(r=>A(r,'경리자료',(r.type==='입금'?-1:1)*expAmt(r)))};
@@ -3801,9 +4053,11 @@ function mgAuto(ym){const pv=mgPrev(ym),fx=pv&&+pv.fx||78,K=v=>Math.round((v||0)
   const rows=keys.map((k,i)=>{const pr=PR&&PR.rows[i],lab=k.replace(/2$/,''),lv=pr?pr[1]:0,kind=pr?pr[2]:'cost',g=j=>pr&&j>=0?pr[3][j]:null;return [lab,lv,kind,[g(ia),g(ib),g(it),K(act[k]),g(ip)]]});
   const cols=['25년 평균','26년 평균',mn+' 목표',mn+' 실적',pmn+' 실적'];
   // 인원: 이달 마지막 주급·14 급여 지급 회차의 인원
-  const pay=(DB.payroll||[]).filter(r=>inP(r,q)),lastBy={};pay.forEach(r=>{const t=r.ptype||'';if(!lastBy[t]||r.date>lastBy[t])lastBy[t]=r.date});
-  const hcN=new Set(pay.filter(r=>r.ptype!=='월급'&&r.date===lastBy[r.ptype]).map(r=>r.code||r.name)).size+new Set(pay.filter(r=>r.ptype==='월급').map(r=>r.code||r.name)).size;
-  const hc=pv&&pv.hc&&hcN?{cur:hcN,reg:hcN,con:0,prev:pv.hc.cur,avg:null,m:Object.assign({},pv.hc.m,{[mn]:hcN})}:null;if(hc){const v=Object.values(hc.m);hc.avg=Math.round(v.reduce((s,x)=>s+x,0)/v.length)}
+  // 인원: 그 달에 3주 이상 근무한 사람 (주급·보름급·한국인 합계). 직전 경영회의자료 인원 뒤에 이어 붙이고 최근 12개월만 보임
+  const hcN=hcDetail(ym).tot.cur;let hc=null;
+  if(pv&&pv.hc&&hcN){const L=hcYms(pv.ym||ym,pv.hc.m).filter(([y])=>y<ym);for(let y=ymAdd(pv.ym||ym,1);y<ym;y=ymAdd(y,1))L.push([y,+y.slice(5)+'월',hcDetail(y).tot.cur]);L.push([ym,mn,hcN]);
+    const W=L.slice(-12),m={};W.forEach(([,k,v])=>m[k]=v);const prev=W.length>1?W[W.length-2][2]:pv.hc.cur;
+    hc={cur:hcN,reg:hcN,con:0,prev,avg:null,m};const v=Object.values(m);hc.avg=Math.round(v.reduce((s,x)=>s+x,0)/v.length)}
   const inv=null;
   let trend=null;if(pv&&pv.trend){const T=pv.trend,v={매출액:act.매출액,재료비:act.재료비,급여:act.노무비+sw,순이익:act.순이익};trend={m:T.m.concat(T.m.includes(mn)?[]:[mn]),rows:T.rows.map(([l,a,pc])=>[l,(T.m.includes(mn)?a.slice(0,T.m.indexOf(mn)):a).concat([K(v[l])]),pc])}}
   // 주요사항: 목표 대비·전월 대비 차이를 계산해 자동으로 적음 (억 단위)
@@ -3860,11 +4114,37 @@ function mgInv(G){const I=G.inv;if(!I)return '';const R=[['당월 재고','tot']
     <thead><tr><th>구분</th><th class="n">당월</th><th class="n">보유일수</th><th class="n">전월</th><th class="n">증감</th></tr></thead><tbody>
     ${R.map(([l,k],i)=>`<tr class="${i?'ind':'sub'}"><td>${esc(l)}</td><td class="n">${mgN(I.cur[k])}</td><td class="n">${d[k]!=null?d[k]+'일':'–'}</td><td class="n">${mgN(I.prev[k])}</td><td class="n">${mgN(I.cur[k]-I.prev[k])}</td></tr>`).join('')}
     </tbody></table></div><div class="body" style="font-size:12px;color:var(--faint)">재고일수 = 재고금액 ÷ (매출 ÷ 25). 전월 재고일수 ${I.prevDays!=null?I.prevDays+'일':'–'}</div></div>`}
-function mgHc(G){const H=G.hc;if(!H)return '';const m=Object.keys(H.m);
-  return `<div class="card"><header><h2>인원현황</h2><span class="meta">당월 ${H.cur}명 (정규직 ${H.reg} · 계약직 ${H.con}) · 전월 ${H.prev}명 · ${H.cur-H.prev>=0?'+':''}${H.cur-H.prev}명</span></header>
-    <div class="body">${barsSVG(m,m.map(k=>H.m[k]),0,m.length-1)}</div>
-    <div class="tw frz mgfz"><table class="stmt mgt"><thead><tr><th>구분</th>${m.map(k=>`<th class="n">${esc(k)}</th>`).join('')}<th class="n">평균</th></tr></thead>
-    <tbody><tr><td>근무인원</td>${m.map(k=>`<td class="n">${nf0.format(H.m[k])}</td>`).join('')}<td class="n"><b>${H.avg!=null?nf0.format(H.avg):'–'}</b></td></tr></tbody></table></div></div>`}
+// 인원현황: 10월까지는 경영회의자료 인원(합계 현원)만, 11월부터는 급여 자료로 주급·보름급(14 급여)·한국인(월급)별 전월·입사·퇴사·현원
+const HC_FROM='2026-11',HC_T=[['주급','주급'],['보름급','14 급여'],['한국인','월급']],HC_MIN=21;
+const ymAdd=(ym,n)=>{const d=new Date(+ym.slice(0,4),+ym.slice(5,7)-1+n,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)};
+// H.m 의 '12월'·'1월'… 이름을 보고 월부터 거꾸로 세어 실제 연월에 맞춤
+const hcYms=(ym,m)=>{const K=Object.keys(m);return K.map((k,i)=>[ymAdd(ym,i-K.length+1),k,m[k]])};
+// 그 달에 3주(21일) 이상 근무한 사람 (급여 회차 일수를 달 안에 든 날 비율로 나눠 합산). 아직 진행 중인 달은 자료가 있는 날에 비례해 기준을 줄임
+const HC_C={};
+function hcSet(ym){const ck=ym+'|'+(DB.payroll||[]).length;if(HC_C[ck])return HC_C[ck];
+  const ms=ym+'-01',me=period(ms,'month').end,dd=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5)+1,out={};
+  HC_T.forEach(([,pt])=>{const R=(DB.payroll||[]).filter(r=>r.ptype===pt&&r.from&&r.to&&r.to>=ms&&r.from<=me);if(!R.length){out[pt]=null;return}
+    const cov=R.reduce((a,r)=>r.to>a?r.to:a,'')>me?me:R.reduce((a,r)=>r.to>a?r.to:a,''),th=cov<me?HC_MIN*dd(ms,cov)/dd(ms,me):HC_MIN,acc={};
+    R.forEach(r=>{const a=r.from>ms?r.from:ms,b=r.to<me?r.to:me,k=r.code||r.emp;acc[k]=(acc[k]||0)+(+r.days||0)*dd(a,b)/dd(r.from,r.to)});
+    out[pt]={s:new Set(Object.keys(acc).filter(k=>acc[k]>=th-1e-9)),cov,part:cov<me}});
+  return HC_C[ck]=out}
+function hcDetail(ym){const C=hcSet(ym),P=hcSet(ymAdd(ym,-1)),o={},tot={prev:0,in:0,out:0,cur:0};let part=false,cov='';
+  HC_T.forEach(([l,pt])=>{const c=C[pt],p=P[pt];let r;
+    if(!c)r=p?{prev:p.s.size,in:0,out:0,cur:p.s.size,carry:1}:{prev:0,in:0,out:0,cur:0,none:1};
+    else{const ps=p?p.s:new Set();r={prev:ps.size,in:[...c.s].filter(k=>!ps.has(k)).length,out:[...ps].filter(k=>!c.s.has(k)).length,cur:c.s.size};if(c.part){part=true;cov=c.cov>cov?c.cov:cov}}
+    o[l]=r;['prev','in','out','cur'].forEach(k=>tot[k]+=r[k])});
+  o.합계=tot;return {rows:o,tot,part,cov}}
+function mgHc(G){const H=G.hc;if(!H)return '';const ym=G.ym||mgYm(),L=hcYms(ym,H.m),D=L.map(([y])=>y>=HC_FROM?hcDetail(y):null);
+  const v=L.map(([y,,x],i)=>D[i]?D[i].tot.cur:x),avg=D.some(x=>x)||H.avg==null?Math.round(v.reduce((s,x)=>s+x,0)/v.length):H.avg,cur=v[v.length-1],prev=D[D.length-1]?D[D.length-1].tot.prev:H.prev;
+  const RL=[['prev','전월'],['in','입사'],['out','퇴사'],['cur','현원']],G4=[...HC_T.map(t=>t[0]),'합계'];
+  const cell=(i,g,k)=>{const d=D[i];if(!d)return g==='합계'&&k==='cur'?`<td class="n">${nf0.format(L[i][2])}</td>`:'<td class="n muted">–</td>';
+    const r=d.rows[g],x=r[k];return `<td class="n"${r.carry?' title="이 달 급여 자료가 아직 없어 전월 인원을 그대로 씀"':''}>${r.carry?'<span class="muted">':''}${k==='in'&&x?'+':k==='out'&&x?'−':''}${nf0.format(x)}${r.carry?'</span>':''}</td>`};
+  const th=L.map(([y,k],i)=>`<th class="n">${esc(k)}${D[i]&&D[i].part?`<br><span class="muted" style="font-weight:400">${+D[i].cov.slice(5,7)}.${+D[i].cov.slice(8)}까지</span>`:''}</th>`).join('');
+  const body=G4.map(g=>RL.map(([k,lab],j)=>`<tr class="${g==='합계'?(k==='cur'?'total':'sub'):k==='cur'?'sub':'ind'}">${j===0?`<td rowspan="4" style="vertical-align:middle;text-align:center"><b>${g}</b></td>`:''}<td>${lab}</td>${L.map((_,i)=>cell(i,g,k)).join('')}<td class="n">${g==='합계'&&k==='cur'?`<b>${nf0.format(avg)}</b>`:''}</td></tr>`).join('')).join('');
+  return `<div class="card"><header><h2>인원현황</h2><span class="meta">당월 ${cur}명 · 전월 ${prev}명 · ${cur-prev>=0?'+':''}${cur-prev}명 · ${HC_FROM.slice(5)*1}월부터 3주 이상 근무자 기준</span></header>
+    <div class="body">${barsSVG(L.map(x=>x[1]),v,0,L.length-1)}</div>
+    <div class="tw frz mgfz"><table class="stmt mgt"><thead><tr><th colspan="2">구분</th>${th}<th class="n">평균</th></tr></thead>
+    <tbody>${body}</tbody></table></div></div>`}
 function mgScrap(G){const S=G.scrap;if(!S)return '';const m=S.m;
   return `<div class="card"><header><h2>스크랩률</h2><span class="meta">단위 ${esc(S.unit||'톤')}</span></header>
     <div class="body">${barsSVG(m,m.map((_,i)=>S.in[i]?Math.round(S.sc[i]/S.in[i]*100):0),0,m.length-1).replace(/(<span class="bv">)(\d+)(<\/span>)/g,'$1$2%$3')}</div>
@@ -3891,7 +4171,8 @@ function mgXls(){if(!window.XLSX){toast('엑셀 기능을 불러오지 못했습
   if(G.trend)aoa.push([],['주요항목 월별 변동추이'],['구분',...G.trend.m],...G.trend.rows.map(([l,v])=>[l,...v]));
   if(G.inv){const I=G.inv;aoa.push([],['재고현황'],['구분','당월','보유일수','전월','증감'],...[['당월 재고','tot'],['제품·상품','fg'],['재공품','wip'],['원부자재','rm']].map(([l,k])=>[l,I.cur[k],(I.days||{})[k],I.prev[k],I.cur[k]-I.prev[k]]))}
   if(G.scrap){const S=G.scrap;aoa.push([],['스크랩률 ('+(S.unit||'톤')+')'],['구분',...S.m],['투입중량',...S.in],['스크랩중량',...S.sc],['스크랩율%',...S.in.map((v,i)=>v?Math.round(S.sc[i]/v*100):'')])}
-  if(G.hc){const H=G.hc;aoa.push([],['인원현황'],['당월',H.cur,'정규직',H.reg,'계약직',H.con,'전월',H.prev],['월',...Object.keys(H.m),'평균'],['근무인원',...Object.values(H.m),H.avg])}
+  if(G.hc){const H=G.hc,L=hcYms(G.ym||mgYm(),H.m),D=L.map(([y])=>y>=HC_FROM?hcDetail(y):null),v=L.map(([,,x],i)=>D[i]?D[i].tot.cur:x);aoa.push([],['인원현황'],['구분','',...L.map(x=>x[1]),'평균']);
+    [...HC_T.map(t=>t[0]),'합계'].forEach(g=>[['prev','전월'],['in','입사'],['out','퇴사'],['cur','현원']].forEach(([k,lab],j)=>aoa.push([j?'':g,lab,...L.map((x,i)=>D[i]?D[i].rows[g][k]:g==='합계'&&k==='cur'?x[2]:''),g==='합계'&&k==='cur'?(D.some(x=>x)||H.avg==null?Math.round(v.reduce((s,x)=>s+x,0)/v.length):H.avg):''])))}
   try{const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=[{wch:18}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'경영회의 '+y);XLSX.writeFile(wb,`경영실적보고_YSM_${y}.xlsx`)}catch(e){toast('엑셀 파일을 만들지 못했습니다')}}
 Object.assign(MODS,{
   repw:{name:'주간보고자료',desc:'선택한 주(월~일)의 매출·손익·현금·채권채무·생산을 전주와 비교한 주간 보고서',page:()=>repPage('week'),toolbar:()=>repToolbar('week')},
@@ -3935,7 +4216,7 @@ function entIS(e,P){
   return {sales:f('sales'),cogs:f('cogs'),sga:f('sga'),nonop:f('nonop'),tax:f('tax')};
 }
 function entBS(e,end,subs){
-  if(e.role==='지배기업'){const b=balance(end);return {cash:b.cashBal,ar:b.ar+b.vatRec,inv:b.inv,fixed:b.fixed,invest:sumBy(subs,s=>+s.invest||0),gw:0,ap:b.ap,loans:b.loans+b.stLoan,othl:b.dep+b.accr+b.vatLiab+b.citLiab,capital:0}}
+  if(e.role==='지배기업'){const b=balance(end);return {cash:b.cashBal,ar:b.ar+b.vatRec+b.prepaid+(b.rcA||0),inv:b.inv,fixed:b.fixed,invest:sumBy(subs,s=>+s.invest||0),gw:0,ap:b.ap,loans:b.loans+b.stLoan,othl:b.dep+b.ssLiab+b.isnLiab+b.accr+b.vatLiab+b.citLiab+(b.rcL||0),capital:0}}
   const r=(DB.entfs||[]).filter(x=>x.entity===e.name&&x.date<=end).sort((a,b)=>a.date<b.date?1:-1)[0]||{}, f=k=>mx(r,k);
   return {cash:f('cash'),ar:f('ar'),inv:f('inv'),fixed:f('fixed'),invest:0,gw:0,ap:f('ap'),loans:f('loans'),othl:f('othl'),capital:f('capital')};
 }
@@ -4415,6 +4696,8 @@ function renderModal(){
   if(modal&&modal.type==='fsd'){host.innerHTML=fsdModal(modal.k);return}
   if(modal&&modal.type==='fdx'){host.innerHTML=fdxModal();return}
   if(modal&&modal.type==='pedpay'){host.innerHTML=pedPayModal();return}
+  if(modal&&modal.type==='ptpay'){host.innerHTML=ptPayModal();return}
+  if(modal&&modal.type==='ptview'){host.innerHTML=ptViewModal();return}
   if(modal&&modal.type==='dup'){host.innerHTML=dupModal();return}
   if(modal&&modal.type==='armatch'){host.innerHTML=arMatchModal();const q=host.querySelector('[name="am_amt"]');if(q&&!modal.run)q.focus();return}
   if(modal&&modal.type==='banktx'){host.innerHTML=bankTxModal(modal);return}
@@ -4439,7 +4722,7 @@ function renderModal(){
       <footer><button type="button" class="btn" data-close="1">취소</button><button type="submit" class="btn primary">저장</button></footer></form></div></div>`;
     host.querySelector('[name="open0"]').focus();return}
   if(modal&&modal.type==='stedit'){const mod=modal.mod,isAR=mod==='ar',r=DB[mod].find(x=>x.id===modal.id);if(!r){modal=null;host.innerHTML='';return}
-    const cur=r.cur||'MXN',k=isAR?'received':'paid',L=DB.cash.filter(c=>c.link===r.id&&c.linkMod===mod).sort((a,b)=>a.date<b.date?-1:1),lk=r2(sumBy(L,c=>+c.amount||0)),rest=r2((+r[k]||0)-lk),bal=(isAR?arBal(r):apBal(r))/rate(cur),W=isAR?'입금':'지급';
+    const cur=r.cur||'MXN',k=isAR?'received':'paid',L=DB.cash.filter(c=>c.link===r.id&&c.linkMod===mod).sort((a,b)=>a.date<b.date?-1:1),lk=r2(sumBy(L,c=>+c.amount||0)),rest=r2((+r[k]||0)-lk),bal=!isAR&&isAdv(r)?advToPay(r):(isAR?arBal(r):apBal(r))/rate(cur),W=isAR?'입금':'지급';
     host.innerHTML=`<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">${W} 상태 · ${esc(r.folio?'Factura '+r.folio:r.item||'')}</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
       <div class="mbody" style="display:grid;gap:12px"><dl class="sum" style="margin:0"><dt>${isAR?'고객사':'공급사'}</dt><dd>${esc(isAR?r.customer:r.vendor)}</dd><dt>${isAR?'청구액':'매입액'}</dt><dd>${fmtCur(r.amount,cur)}</dd><dt>${isAR?'수금액':'지급액'}</dt><dd>${fmtCur(+r[k]||0,cur)}</dd>${isAR&&arCreditN(r)>0.004?`<dt>Credit Note</dt><dd>−${fmtCur(arCreditN(r),cur)}</dd>`:''}<dt>잔액</dt><dd><b>${fmtCur(bal,cur)}</b></dd></dl>
       ${L.length||rest>0.004?`<p class="note" style="margin:0">잘못 처리한 ${W}을 골라 취소하면 ${isAR?'수금액':'지급액'}이 줄고, 연결된 경리자료 전표도 함께 지워집니다. 날짜·금액·은행만 고치려면 경리자료에서 그 전표를 수정하세요 (자동 반영).</p>
@@ -4449,7 +4732,7 @@ function renderModal(){
       <footer>${bal>0.5?`<button type="button" class="btn" data-stpay="1">${W} 완료 처리</button>`:''}${L.length||rest>0.004?`<button type="button" class="btn danger" data-stundo="1">선택한 ${W} 취소</button>`:''}<button type="button" class="btn primary" data-close="1">닫기</button></footer></div></div>`;return}
   if(modal&&modal.type==='settle'){
     const isAR=modal.mod==='ar', r=DB[modal.mod].find(x=>x.id===modal.id);if(!r){modal=null;host.innerHTML='';return}
-    const cur=r.cur||'MXN', bal=Math.round((isAR?arBal(r):apBal(r))/rate(cur)*100)/100;
+    const cur=r.cur||'MXN', bal=!isAR&&isAdv(r)?advToPay(r):Math.round((isAR?arBal(r):apBal(r))/rate(cur)*100)/100;
     host.innerHTML=`<div class="modal-bg"><div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="mt"><form data-settle="${modal.mod}">
       <header><h3 id="mt">${isAR?'입금 완료 처리':'지급 완료 처리'}</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
       <div class="mbody" style="display:grid;gap:14px"><dl class="sum" style="margin:0"><dt>${isAR?'고객사':'공급사'}</dt><dd>${esc(isAR?r.customer:r.vendor)}</dd><dt>품목</dt><dd>${esc(r.item)}</dd>
@@ -5192,7 +5475,7 @@ function bkUpload(){const i=document.createElement('input');i.type='file';i.acce
   if(BK.ok)await bkSync();try{renderNav()}catch(e){}})();
 /* ---------- Claude 자료함: PC 폴더(예: 바탕화면\work\YSM 자료함)와 그 하위 폴더에 Claude가 넣어 둔 *.ysm.json을 읽어 자료에 바로 반영 ----------
    파일 형식: {"app":"YSM SAP inbox","rows":{"ap":[{...}],"ar":[...],"cash":[...],"ped":[...]}} · 반영한 파일은 "반영완료" 하위 폴더로 옮김 · CFDI UUID가 이미 있으면 건너뜀 */
-const IB={h:null,ok:false,name:'',busy:false,last:null},IB_MODS=['ap','ar','cash','ped','inbound','outbound','hq','paid'];
+const IB={h:null,ok:false,name:'',busy:false,last:null},IB_MODS=['ap','ar','cash','ped','inbound','outbound','hq','paid','loans','assets'];
 async function ibConnect(){if(!window.showDirectoryPicker){toast('이 브라우저는 폴더 연결을 지원하지 않습니다. Chrome이나 Edge에서 열어 주세요');return}
   try{const h=await showDirectoryPicker({id:'ysm-inbox',mode:'readwrite'});if((await h.requestPermission({mode:'readwrite'}))!=='granted')return;IB.h=h;IB.ok=true;IB.name=h.name;await bkIDB('readwrite',st=>st.put(h,'ib'));toast(`Claude 자료함(${h.name})을 연결했습니다`);await ibScan(false);renderNav()}
   catch(e){if(e&&e.name!=='AbortError')toast('폴더 연결 실패: '+(e.message||e))}}
@@ -5200,6 +5483,20 @@ async function ibReconnect(){if(!IB.h)return ibConnect();try{if((await IB.h.requ
 /* ---------- CFDI XML 자동 반영: 자료함에 저장한 Factura XML을 앱이 바로 읽음 (Claude 사용 없음) ----------
    받는 쪽 RFC가 우리 회사면 외상매입, 보내는 쪽이 우리 회사면 외상매출. 전에 같은 거래처로 입력한 건이 있으면 그 분류·부서·계정·품목·크레딧 텀을 그대로 따름.
    처음 보는 거래처는 needCls 표시 ("분류 확인") */
+// CFDI 수량·단가 → 금액: 단가는 XML 그대로(소수 6자리까지) 두고, 수량 × 단가가 SubTotal과 몇 센트 다르면 SubTotal을 그대로 씀 (예: 4,032 × 0.7904 = 3,186.89 → 단가를 0.79로 자르면 3,185.28로 틀림)
+function xmlQty(r,x,sub,sg){const L=x.lines||[];
+  if(L.length>1&&Math.abs(L.reduce((s,l)=>s+l.qty*l.price,0)-sub)<0.05){r.lines=L.map(l=>({item:l.item,itemEs:l.item,qty:l.qty,price:sg*l.price}));if(Math.abs(r2(L.reduce((s,l)=>s+l.qty*l.price,0))-sub)>0.004){r.subFix=1;r.sub=r2(sg*sub)}}
+  else if(L.length===1&&L[0].qty>0){const q=L[0].qty,p=Math.abs(r2(q*L[0].price)-sub)>0.004?sub/q:L[0].price;r.qty=q;r.price=sg*Math.round(p*1e6)/1e6;if(Math.abs(r2(q*Math.abs(r.price))-sub)>0.004){delete r.qty;delete r.price}}}
+// 예전에 단가를 소수 2자리로 잘라 금액이 틀어진 XML 건 고치기 (자료함 반영완료 폴더의 XML을 다시 읽어 SubTotal로 맞춤, 한 번만)
+async function ibXmlRepair(){if(DB.xmlFix2||!IB.h)return 0;const map=new Map();
+  const rd=async(dir,depth)=>{for await(const [nm,e] of dir.entries()){if(e.kind==='directory'){if(depth<3)await rd(e,depth+1);continue}if(!/\.xml$/i.test(nm))continue;
+    try{const txt=(await (await e.getFile()).text()).replace(/^\uFEFF/,'');if(!/Comprobante/.test(txt))continue;const x=cfdiFromXml(txt);if(!x||!x.uuid)continue;const doc=new DOMParser().parseFromString(txt,'application/xml'),c=doc.getElementsByTagNameNS('*','Comprobante')[0];x.subT=numM(c.getAttribute('SubTotal'));map.set(x.uuid,x)}catch(_){}}};
+  try{await rd(IB.h,0)}catch(_){return 0}let n=0;
+  ['ap','ar'].forEach(mod=>(DB[mod]||[]).forEach(r=>{const x=r.uuid&&map.get(String(r.uuid).toLowerCase());if(!x)return;const sg=x.tipo==='E'?-1:1,sub=x.subT,cur=Math.abs(+r.sub||0);if(Math.abs(cur-sub)<=0.004)return;
+    if(Array.isArray(r.lines)&&r.lines.length){if(!r.subFix&&Math.abs(cur-sub)<0.05){r.subFix=1;r.sub=r2(sg*sub);fixRow(MODS[mod],r);n++}return}
+    const L=x.lines||[];if(L.length!==1||!(+r.qty>0)||Math.abs(+r.qty-L[0].qty)>1e-9||Math.abs(Math.abs(+r.price)-r2(L[0].price))>1e-9)return;
+    const t={};xmlQty(t,x,sub,sg);r.sub=r2(sg*sub);if(t.qty){r.qty=t.qty;r.price=t.price}else{delete r.qty;delete r.price}fixRow(MODS[mod],r);n++}));
+  DB.xmlFix2=1;save();if(n){calcReset();save();try{renderMain()}catch(_){}toast(`Factura XML 금액 ${n}건을 원본 SubTotal에 맞게 고쳤습니다 (단가 소수점 반올림 오류)`)}return n}
 function ibXml(txt,path){txt=String(txt).replace(/^\uFEFF/,'');if(!/Comprobante/.test(txt))return null;const x=cfdiFromXml(txt);if(!x)return null;
   if((DB.ibSkip||[]).includes(x.uuid))return {rows:{},skip:'dup'};
   const doc=new DOMParser().parseFromString(txt,'application/xml'),q=n=>doc.getElementsByTagNameNS('*',n)[0],a=(el,k)=>el?el.getAttribute(k)||'':'',c=q('Comprobante'),rc=q('Receptor');
@@ -5217,8 +5514,7 @@ function ibXml(txt,path){txt=String(txt).replace(/^\uFEFF/,'');if(!/Comprobante/
   else{r.paid=0;r.terms=prev&&+prev.terms>=0&&prev.terms!==''?+prev.terms:30;r.due=addDs(x.date,r.terms);
     if(prev){r.cat=prev.cat;r.dept=prev.dept;r.account=prev.account;r.item=prev.item&&x.lines.length&&normName(prev.itemEs||'')===normName(es)?prev.item:ko;if(r.item===prev.item)r.koShort=1}
     else{const cat='제조비용',k=kgaapAcc(x.hint||((x.item||'')+' '+party),cat);Object.assign(r,{cat,dept:'생산',account:k||'소모품비',item:ko,needCls:1})}}
-  if(x.lines.length&&Math.abs(x.lines.reduce((s,l)=>s+l.qty*l.price,0)-sub)<0.05&&x.lines.length>1)r.lines=x.lines.map(l=>({item:l.item,itemEs:l.item,qty:l.qty,price:sg*l.price}));
-  else if(x.lines.length===1){r.qty=x.lines[0].qty;r.price=r2(sg*x.lines[0].price)}
+  xmlQty(r,x,sub,sg);
   // Claude가 미리 정리해 둔 분류·번역(DB.ibFix[uuid])이 있으면 그대로 씀 (자동 번역 안 함)
   const fx=(DB.ibFix||{})[x.uuid];if(fx){['cat','dept','account','item','terms','adv'].forEach(k=>{if(fx[k]!=null&&fx[k]!=='')r[k]=fx[k]});if(!isAR)r.due=addDs(x.date,+r.terms||0);delete r.needCls;r.koShort=1;
     if(Array.isArray(fx.lines)){if(r.lines)r.lines.forEach((l,i)=>{if(fx.lines[i]){l.item=fx.lines[i];l.koOk=1}});else if(fx.lines.length===1)r.itemKo=fx.lines[0]}delete DB.ibFix[x.uuid]}
@@ -5261,6 +5557,8 @@ function ibRaya(aoa){const res=rayaContpaq(aoa);if(!res||!res.period||!res.rows.
     ['imssPat','rcv','infPat','isn'].forEach(k=>{if(res.keys.includes(k))r[k]=x[k]});DB.payroll.unshift(payFill(r));n++});
   return {n,sk,P}}
 function ibAdd(mod,x){const m=MODS[mod];if(!m||!Array.isArray(DB[m.data]))return 0;const u=String(x.uuid||'').trim().toLowerCase();
+  // Claude가 예전에 넣은 건을 지우는 경우 (del:1 + ibKey): 경리자료와 연결된 건은 지우지 않음
+  if(x.del&&x.ibKey){const i=DB[m.data].findIndex(r=>r.ibKey===x.ibKey);if(i<0)return 0;const r=DB[m.data][i];if((DB.cash||[]).some(c=>c.link===r.id))return 0;DB[m.data].splice(i,1);return 1}
   // Claude가 분류를 고쳐 보내는 경우 (upd:1): 같은 CFDI UUID 건의 분류·계정·품목만 바꿈
   // Claude가 같은 ibKey 건을 새 자료로 바꿔 보내는 경우 (예: 수입면장 Proforma → Pagado 확정본)
   if(x.upd&&!u&&x.ibKey){const r=DB[m.data].find(r=>r.ibKey===x.ibKey);if(!r)return 0;Object.keys(x).forEach(k=>{if(!['upd','ibKey','id','pay'].includes(k))r[k]=x[k]});delete r.needCls;r.isNew=1;fixRow(m,r);return 1}
@@ -5291,11 +5589,18 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       // Claude가 은행 계좌를 새로 만드는 경우: banks [{name,cur,open,since}] → 같은 이름이 없을 때만 추가 (upd:1 이면 기존 계좌의 기초잔고·기준일을 고침)
       if(j&&!isX&&Array.isArray(j.banks)){let nb=0;j.banks.forEach(b=>{if(!b||!b.name)return;const ex=BANKS().find(x=>x.name===b.name);if(ex){if(b.upd){['open','since'].forEach(k=>{if(b[k]!=null)ex[k]=k==='open'?+b[k]||0:String(b[k])});nb++}return}SET().banks=BANKS().concat({name:String(b.name),cur:b.cur==='USD'?'USD':'MXN',open:+b.open||0,since:b.since||''});nb++});if(nb){syncOpenCash();by.bank=(by.bank||0)+nb;n+=nb}j.rows=j.rows||{}}
       // Claude가 본사 경영회의자료(YSM)를 넣는 경우: mgmt {ym,...} → DB.mgmt[ym] (같은 달은 새 자료로 바꿈)
+      // Claude가 IMSS·INFONAVIT cédula(의료보험 폴더 PDF)를 부서별로 묶어 넣는 경우: cedula [{ym,kind:'imss'|'inf',file,total,rows}] → DB.sscedula[ym|kind] (같은 달·종류는 새 자료로 바꿈)
+      // 세금 신고 확정액 (ISR, ISN, IVA 폴더): taxdecl [{ym,isrSal,isrHon,ivaRet,isn,file}] → DB.taxdecl[ym] (항목별로 덮어씀)
+      if(j&&!isX&&Array.isArray(j.taxdecl)){j.taxdecl.forEach(c=>{if(!c||!/^\d{4}-\d\d$/.test(c.ym||''))return;DB.taxdecl=Object.assign({},DB.taxdecl||{});DB.taxdecl[c.ym]=Object.assign({},DB.taxdecl[c.ym]||{},c);by.paytax=(by.paytax||0)+1;n++});TXC=null;j.rows=j.rows||{}}
+      if(j&&!isX&&Array.isArray(j.finiq)){const F=Array.isArray(DB.finiq)?DB.finiq.slice():[];j.finiq.forEach(c=>{if(!c||!validD(c.date)||!(+c.perc>0))return;const k=String(c.no||c.name)+'|'+c.date,i=F.findIndex(x=>String(x.no||x.name)+'|'+x.date===k),v=Object.assign({id:i>=0?F[i].id:uid()},c,{dept:c.dept==='관리'?'관리':'생산'});if(i>=0)F[i]=v;else F.push(v);by.paytax=(by.paytax||0)+1;n++});DB.finiq=F;TXC=null;calcReset();j.rows=j.rows||{}}
+      if(j&&!isX&&Array.isArray(j.cedula)){j.cedula.forEach(c=>{if(!c||!/^\d{4}-\d\d$/.test(c.ym||'')||!CED_IN[c.kind])return;DB.sscedula=Object.assign({},DB.sscedula||{},{[c.ym+'|'+c.kind]:c});by.paytax=(by.paytax||0)+1;n++});j.rows=j.rows||{}}
       if(j&&!isX&&j.mgmt&&j.mgmt.ym){DB.mgmt=Object.assign({},DB.mgmt||{},{[j.mgmt.ym]:j.mgmt});UI.mgym=j.mgmt.ym;by.repm=(by.repm||0)+1;n++;j.rows=j.rows||{}}
+      // apSync: 지우기(del)와 새 건을 함께 담은 외상매입 교체 파일 (예전 버전은 이 키를 모르므로 손대지 않고 남겨 둠)
+      if(j&&!isX&&Array.isArray(j.apSync))j.rows=Object.assign({},j.rows,{ap:j.apSync});
       if(!j||!j.rows)continue;files++;let k=0;IB_MODS.forEach(mod=>(j.rows[mod]||[]).forEach(x=>{const a=ibAdd(mod,x);k+=a;if(a)by[mod]=(by[mod]||0)+a}));n+=k;
       (DB.inboxLog=DB.inboxLog||[]).unshift({file:path+nm,at:new Date().toISOString(),n:k});DB.inboxLog=DB.inboxLog.slice(0,50);
       try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(txt);await t.close();await dir.removeEntry(nm)}catch(_){}}};
-  try{await walk(IB.h,'',0);
+  try{try{await ibXmlRepair()}catch(_){}await walk(IB.h,'',0);
     IB.last=new Date();if(files){if(by.payroll)hcSyncPay();save();quiet?bgRender():renderMain();if(n)koFix(false)}
     if(IB.dups&&IB.dups.length&&!modal){modal={type:'dup',src:'ib',list:IB.dups};IB.dups=[];renderModal()}
     if(IB.cum&&IB.cum.length){const c=uniq(IB.cum);IB.cum=[];toast(`누계 lista de raya ${c.length}개는 넣지 않았습니다 (${c.join(', ')}). 한 기간짜리 파일을 넣어 주세요`)}
@@ -5314,7 +5619,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261125-145521';let VER_NEW=false;
+const APP_VER='20261201-093957';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -5402,7 +5707,7 @@ function toast(msg,action){
 }
 
 /* ---------- events ---------- */
-function go(id){Object.keys(SEL).forEach(k=>delete SEL[k]);let tab=null;if(id==='dash-rep')id='repw';if(MODS[id]&&MODS[id].tab){tab=UI.dtab=MODS[id].tab;id='dash-all'}if(!MODS[id])return;UI.mod=id;UI.q='';saveUI();render();closeSide();window.scrollTo(0,0);
+function go(id){Object.keys(SEL).forEach(k=>delete SEL[k]);let tab=null;if(id==='dash-rep')id='repw';if(MODS[id]&&MODS[id].tab){tab=UI.dtab=MODS[id].tab;id='dash-all'}if(!MODS[id])return;UI.mod=id;UI.q='';UI.rowAll={};saveUI();render();closeSide();window.scrollTo(0,0);
   if(tab){const el=document.querySelector('.dtabs');if(el)el.scrollIntoView({block:'start'})}}
 document.addEventListener('click',e=>{
   if(e.target.classList.contains('modal-bg')){closeModal();return}
@@ -5513,6 +5818,9 @@ document.addEventListener('click',e=>{
   if(d.krwadd){const S=DB.settings,F=S.krwFix=S.krwFix||JSON.parse(JSON.stringify(KRW_FIX0)),ys=Object.keys(F).map(Number),y=String(ys.length?Math.max(...ys)+1:THIS_YEAR);F[y]={usd:'',mxn:''};save();renderMain();return}
   if(d.krwdel){const S=DB.settings,F=S.krwFix=S.krwFix||JSON.parse(JSON.stringify(KRW_FIX0));delete F[d.krwdel];save();renderMain();return}
   if(d.pedpay){modal={type:'pedpay',id:d.pedpay};renderModal();return}
+  if(d.ptpay){const ks=[...selOf('paytax')].filter(k=>PTROWS.has(k));if(!ks.length){toast('지급할 줄을 먼저 체크해 주세요');return}const done=ks.filter(k=>ptBatchOf(k));if(done.length){toast(`이미 지급 완료된 줄 ${done.length}건이 있습니다. 체크를 풀고 다시 눌러 주세요`);return}modal={type:'ptpay',keys:ks};renderModal();return}
+  if(d.ptview){modal={type:'ptview',id:d.ptview};renderModal();return}
+  if(d.ptundo){const id=d.ptundo,B=(DB.ptBatch||{})[id];if(!B)return;const n=DB.cash.length;DB.cash=DB.cash.filter(c=>!(c.linkMod==='paytax'&&c.link===id));if(B.adopt){DB.ptAutoOff=DB.ptAutoOff||{};(B.keys||[]).forEach(x=>DB.ptAutoOff[String(x).slice(0,7)]=1)}const k=n-DB.cash.length;(B.keys||[]).forEach(x=>{if((DB.ptPay||{})[x]===id)delete DB.ptPay[x]});delete DB.ptBatch[id];save();closeModal();renderMain();toast(`지급 완료를 취소했습니다${k?` · 경리자료 전표 ${k}건 삭제`:''}`);return}
   if(d.pedundo){const r=DB.ped.find(x=>x.id===d.pedundo);if(!r)return;const n=DB.cash.length;DB.cash=DB.cash.filter(c=>!(c.link===r.id&&c.linkMod==='ped'));const k=n-DB.cash.length;delete r.pay;flashId=r.id;save();closeModal();renderMain();toast(`지급 완료를 취소했습니다${k?` · 경리자료 전표 ${k}건 삭제`:''}`);return}
   if(d.zm!==undefined){const v=+d.zm;UI.zm=v?Math.round(Math.min(1.6,Math.max(0.7,zmV()+v*0.1))*10)/10:1;saveUI();zmApply();renderMain();return}
   if(d.hcwt){const W=hcWeeks(),cur=hcSels(curPeriod());let S=d.hcwt==='*'?(cur.length===W.length?[W[W.length-1]]:W.slice()):cur.includes(d.hcwt)?cur.filter(w=>w!==d.hcwt):cur.concat(d.hcwt);if(!S.length)S=[d.hcwt];UI.hcws=S;saveUI();renderMain();return}
@@ -5555,6 +5863,7 @@ document.addEventListener('click',e=>{
     else{L.forEach(x=>{DB[MODS[x.mod].data].unshift(x.row);flashId=x.row.id});UI.q='';save();renderMain();toast('중복 Factura지만 등록했습니다')}return}
   if(d.kofix){koFix(true);return}
   if(d.newok){const m=MODS[d.m],r=m&&DB[m.data].find(x=>x.id===d.newok);if(r){delete r.isNew;delete r.needCls;save();renderMain()}return}
+  if(d.rowall){UI.rowAll=Object.assign({},UI.rowAll,{[d.rowall]:1});renderMain();return}
   if(d.newall){const m=MODS[d.newall];if(m){DB[m.data].forEach(r=>{delete r.isNew;delete r.needCls});save();renderMain();toast('신규 표시를 모두 지웠습니다')}return}
   if(d.saveas){const f=t.closest('form');if(f){f.dataset.saveas='1';f.requestSubmit()}return}
   if(d.ib){({conn:ibConnect,re:ibReconnect,scan:()=>ibScan(false)}[d.ib]||(()=>{}))();return}
@@ -5717,19 +6026,29 @@ document.addEventListener('submit',e=>{
     BANKS().forEach((b,i)=>{const el=f.querySelector(`[name="open${i}"]`);if(el){b.open=parseFloat(el.value)||0;b.since=since}});
     syncOpenCash();save();closeModal();renderMain();toast(`${since} 기준 기초시재를 저장했습니다`);return;
   }
+  if(f.dataset.ptpayf){
+    const keys=(modal&&modal.keys)||[],rs=keys.map(k=>PTROWS.get(k)).filter(Boolean);if(!rs.length){closeModal();return}const date=f.querySelector('[name="sdate"]').value;if(!validD(date)){toast('지급일을 확인해 주세요');return}
+    const id='pt'+uid(),nc=f.querySelector('[name="snocash"]').checked,bank=f.querySelector('[name="sbank"]').value||bankFor('MXN'),P=ptParts(rs),yms=uniq(rs.map(x=>x.ym)).sort(),tag=`${yms.join(', ')} 급여 · ${uniq(rs.map(x=>x.dept)).join('·')}`,ssYm=yms[yms.length-1];
+    DB.ptBatch=DB.ptBatch||{};DB.ptPay=DB.ptPay||{};DB.ptBatch[id]={date,bank,keys,nocash:nc?1:0};keys.forEach(k=>DB.ptPay[k]=id);let made=0;
+    if(!nc){const base={date,bank,type:'출금',cat:'유동부채',cur:'MXN',iva:'면세',factura:'미발행',uuid:'',link:id,linkMod:'paytax'};
+      [['SAT','예수금',`ISR 원천세 · ${tag}`,P.sat,{}],['IMSS','사회보험료 납부',`IMSS/INFONAVIT · ${tag}`,r2(P.ssWh+P.ssEr),{ssWh:r2(P.ssWh),ssYm}],['SECRETARIA Y FINANZAS TESORERIA','급여세 납부',`ISN 급여세 · ${tag}`,P.isn,{}]].filter(x=>x[3]>0.004).reverse()
+        .forEach(([party,account,memo,v,ex])=>{DB.cash.unshift(Object.assign({id:uid(),party,account,memo,amount:r2(v),sub:r2(v)},base,ex));made++});UI.lastBank=bank}
+    selOf('paytax').clear();save();closeModal();renderMain();toast(nc?`지급 완료로 표시했습니다 (${date}, 경리자료 전표 없음)`:`지급 완료 처리했고 경리자료에 ${bank} 출금 전표 ${made}건을 만들었습니다`,nc?undefined:{label:'경리자료 보기',fn:()=>go('cash')});return;
+  }
   if(f.dataset.pedpayf){
     const r=DB.ped.find(x=>x.id===f.dataset.pedpayf);if(!r)return;const date=f.querySelector('[name="sdate"]').value;if(!validD(date)){toast('지급일을 확인해 주세요');return}
     const nc=f.querySelector('[name="snocash"]');if(nc&&nc.checked){r.pay={date,nocash:1};flashId=r.id;save();closeModal();renderMain();toast(`지급 완료로 표시했습니다 (${date}, 운영 시작 전 지급 · 경리자료 전표 없음)`);return}
     const bank=f.querySelector('[name="sbank"]').value||bankFor('MXN'),[cat,acct]=PED_ACC[r.kind]||PED_ACC['원자재'],tag=`면장 ${r.ped||'(번호 없음)'} · ${r.vendor||''}`,base={date,bank,type:'출금',party:'SAT',cur:'MXN',iva:'면세',factura:'수입(Pedimento)',uuid:'',link:r.id,linkMod:'ped'};
-    const rows=[[cat,acct,`관세 (IGI·DTA·PRV) · ${tag}`,pedDuty(r)],['부가세대급금','수입 부가세',`수입 부가세 (IVA·IVA/PRV) · ${tag}`,pedVat(r)]].filter(x=>x[3]>0.004);
+    const pv=n=>{const x=f.querySelector(`[name="${n}"]`);return x?r2(pnum(x.value)||0):null},dut=pv('pduty')??pedDuty(r),vat=pv('pvat')??pedVat(r);
+    const rows=[[cat,acct,`관세 (IGI·DTA·PRV) · ${tag}`,dut],['부가세대급금','수입 부가세',`수입 부가세 (IVA·IVA/PRV) · ${tag}`,vat]].filter(x=>x[3]>0.004);
     if(!rows.length){toast('관세와 부가세 금액이 없습니다');return}
     rows.reverse().forEach(([c,a,m,v])=>DB.cash.unshift(Object.assign({id:uid(),cat:c,account:a,memo:m,amount:v,sub:v},base)));UI.lastBank=bank;
-    r.pay={date,bank};flashId=r.id;save();closeModal();renderMain();
-    toast(`지급 완료 처리했고 경리자료에 ${bank} 출금 전표 ${rows.length}건(관세 ${plain(pedDuty(r))} · 부가세 ${plain(pedVat(r))})을 만들었습니다`,{label:'경리자료 보기',fn:()=>go('cash')});return;
+    r.pay={date,bank};if(Math.abs(dut-pedDuty(r))>0.004||Math.abs(vat-pedVat(r))>0.004)Object.assign(r.pay,{duty:dut,vat});flashId=r.id;save();closeModal();renderMain();
+    toast(`지급 완료 처리했고 경리자료에 ${bank} 출금 전표 ${rows.length}건(관세 ${plain(dut)} · 부가세 ${plain(vat)})을 만들었습니다${r.pay.duty!=null?` · 면장 금액과 차액 ${plain(r2(dut+vat-pedTotal(r)))}`:''}`,{label:'경리자료 보기',fn:()=>go('cash')});return;
   }
   if(f.dataset.settle){
     const mod=f.dataset.settle, isAR=mod==='ar', r=DB[mod].find(x=>x.id===modal.id);if(!r)return;
-    const date=f.querySelector('[name="sdate"]').value, amt=Math.round(parseFloat(f.querySelector('[name="samt"]').value)*100)/100, bal=(isAR?arBal(r):apBal(r))/rate(r.cur||'MXN');
+    const date=f.querySelector('[name="sdate"]').value, amt=Math.round(parseFloat(f.querySelector('[name="samt"]').value)*100)/100, bal=!isAR&&isAdv(r)?advToPay(r):(isAR?arBal(r):apBal(r))/rate(r.cur||'MXN');
     const fee=isAR?Math.max(0,r2(parseFloat((f.querySelector('[name="sfee"]')||{}).value)||0)):0;
     if(!validD(date)||!(amt>0)||amt+fee>bal+0.01){toast('날짜와 금액을 확인해 주세요. 입금액과 송금수수료의 합은 잔액보다 클 수 없습니다');return}
     const k=isAR?'received':'paid';r[k]=Math.round(((+r[k]||0)+amt)*100)/100;if(fee>0){r.fee=r2((+r.fee||0)+fee);r.feeDate=date}
