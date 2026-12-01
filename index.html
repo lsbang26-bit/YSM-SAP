@@ -852,7 +852,7 @@ const ACCOUNTS={
   '판관비용':['급여','퇴직급여','복리후생비','미지급금 지급','본사관리비 지급','여비교통비','접대비','통신비','수도광열비','세금과공과','임차료','수선비','보험료','차량유지비','운반비','교육훈련비','도서인쇄비','사무용품비','소모품비','지급수수료','광고선전비','클레임비용','기타','외상매입금 지급'],
   '차입금':['차입금 입금','원금 상환','이자비용'],
   '매출수입':['매출대금 수금','이자수익','기타수입'],
-  '세금납부':['부가세 납부','법인세 납부','원천세 납부'],
+  '세금납부':['부가세 납부','부가세 환급','법인세 납부','원천세 납부'],
   '부가세대급금':['수입 부가세','부가세대급금'],
   '보통예금':['계좌 이체','예금 입금','예금 인출'],
   '영업외수익':['이자수익','외환차익','임대료수익','유형자산처분이익','스크랩 판매','잡이익'],
@@ -905,7 +905,7 @@ function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15
 function seed(){
   const r=rng(20261029), rint=(a,b)=>Math.floor(a+r()*(b-a+1)), pick=a=>a[Math.floor(r()*a.length)];
   const T=TODAY_D, weekStart=ds(addD(T,-((T.getDay()+6)%7))), fx=18.5;
-  const D={ver:12,ped:[],prices:[],cash:[],ap:[],ar:[],assets:[],loans:[],cost:[],inbound:[],production:[],outbound:[],customers:[],bom:[],employees:[],paid:[],
+  const D={ver:12,ped:[],vatref:[],prices:[],cash:[],ap:[],ar:[],assets:[],loans:[],cost:[],inbound:[],production:[],outbound:[],customers:[],bom:[],employees:[],paid:[],
     settings:{openCash:1850000,openRM:2500000,agDays:15,vacPrem:25,sfRate:13,fx}};
   D.customers=[
     {id:uid(),code:'C-001',name:'Autopartes Saltillo S.A. de C.V.',rfc:'ASA150312KJ4',contact:'Laura Méndez',phone:'844 410 2231',terms:30,status:'거래중',cur:'MXN'},
@@ -1193,7 +1193,7 @@ function seedGroup(D,r,withParentAP){
     D.ic.push({id:uid(),date:s25,seller:QRO,buyer:USA,item:'AB-100 반제품 수출',cur:'USD',amount:a2,settled:old?a2:0});
   }
 }
-function migrate(D){if((D.ver||1)<3)D=migrate3(D);if(D.ver<4){upgradeV4(D,rng(11));D.ver=4}if(D.ver<5){upgradeV5(D,rng(13),false);D.ver=5}if(D.ver<6){upgradeV6(D);D.ver=6}if(D.ver<7){upgradeV7(D,rng(17));D.ver=7}if(D.ver<8){upgradeV8(D,rng(19));D.ver=8}if(D.ver<9){upgradeV9(D);D.ver=9}if(D.ver<10){upgradeV10(D);D.ver=10}if(D.ver<11){upgradeV11(D);D.ver=11}if(D.ver<12){upgradeV12(D);D.ver=12}if(D.ver<13){upgradeV13(D);D.ver=13}if(D.ver<14){upgradeV14(D);D.ver=14}if(D.ver<15){upgradeV15(D);D.ver=15}if(D.ver<16){upgradeV16(D);D.ver=16}if(D.ver<17){(D.production||[]).forEach(x=>{if(x.pn!=null)return;const[pn,it]=splitProd(x.product);Object.assign(x,{plant:'YSM',pn,item:it,spec:'',model:'',cat:'',amount:0})});D.ver=17}(D.ap||[]).forEach(r=>{if((r.iva==='0%'||r.iva==='면세')&&+r.ivaAmt&&+r.sub){r.ivaAmt=0;r.amount=Math.round(((+r.sub||0)-(+r.disc||0)-(+r.ivaRet||0)-(+r.isrRet||0))*100)/100}});if(!Array.isArray(D.ped))D.ped=[];if(!Array.isArray(D.hc))D.hc=[];(D.cash||[]).forEach(r=>{if(r.type==='출금'&&['제조비용','판관비용'].includes(r.cat)&&['복리후생비','세금과공과','법정복리비'].includes(r.account)&&/IMSS|INFO\w*NAVIT/i.test(r.party||'')&&/INFO\w*NAVIT|\bSUA\b|CUOTA|OBRERO|PATRONAL|BIMESTR/i.test((r.memo||'')+' '+(r.item||''))){r.cat='유동부채';r.account='사회보험료 납부'}if(r.type==='출금'&&['제조비용','판관비용'].includes(r.cat)&&r.account==='세금과공과'&&/TESORERIA|FINANZAS/i.test(r.party||'')&&/고용세|급여세|\bISN\b|N[OÓ]MINA|REMUNERACI/i.test((r.memo||'')+' '+(r.item||''))){r.cat='유동부채';r.account='급여세 납부'}});(D.payroll||[]).forEach(r=>{if(r.ptype==='2주급')r.ptype='14 급여'});return D}
+function migrate(D){if((D.ver||1)<3)D=migrate3(D);if(D.ver<4){upgradeV4(D,rng(11));D.ver=4}if(D.ver<5){upgradeV5(D,rng(13),false);D.ver=5}if(D.ver<6){upgradeV6(D);D.ver=6}if(D.ver<7){upgradeV7(D,rng(17));D.ver=7}if(D.ver<8){upgradeV8(D,rng(19));D.ver=8}if(D.ver<9){upgradeV9(D);D.ver=9}if(D.ver<10){upgradeV10(D);D.ver=10}if(D.ver<11){upgradeV11(D);D.ver=11}if(D.ver<12){upgradeV12(D);D.ver=12}if(D.ver<13){upgradeV13(D);D.ver=13}if(D.ver<14){upgradeV14(D);D.ver=14}if(D.ver<15){upgradeV15(D);D.ver=15}if(D.ver<16){upgradeV16(D);D.ver=16}if(D.ver<17){(D.production||[]).forEach(x=>{if(x.pn!=null)return;const[pn,it]=splitProd(x.product);Object.assign(x,{plant:'YSM',pn,item:it,spec:'',model:'',cat:'',amount:0})});D.ver=17}(D.ap||[]).forEach(r=>{if((r.iva==='0%'||r.iva==='면세')&&+r.ivaAmt&&+r.sub){r.ivaAmt=0;r.amount=Math.round(((+r.sub||0)-(+r.disc||0)-(+r.ivaRet||0)-(+r.isrRet||0))*100)/100}});if(!Array.isArray(D.ped))D.ped=[];if(!Array.isArray(D.vatref))D.vatref=[];if(!Array.isArray(D.hc))D.hc=[];(D.cash||[]).forEach(r=>{if(r.type==='출금'&&['제조비용','판관비용'].includes(r.cat)&&['복리후생비','세금과공과','법정복리비'].includes(r.account)&&/IMSS|INFO\w*NAVIT/i.test(r.party||'')&&/INFO\w*NAVIT|\bSUA\b|CUOTA|OBRERO|PATRONAL|BIMESTR/i.test((r.memo||'')+' '+(r.item||''))){r.cat='유동부채';r.account='사회보험료 납부'}if(r.type==='출금'&&['제조비용','판관비용'].includes(r.cat)&&r.account==='세금과공과'&&/TESORERIA|FINANZAS/i.test(r.party||'')&&/고용세|급여세|\bISN\b|N[OÓ]MINA|REMUNERACI/i.test((r.memo||'')+' '+(r.item||''))){r.cat='유동부채';r.account='급여세 납부'}});(D.payroll||[]).forEach(r=>{if(r.ptype==='2주급')r.ptype='14 급여'});return D}
 function migrate3(D){
   if(D.ver>=3)return D;
   if(D.ver===2){D.settings.openRM=D.settings.openRM||2500000;seedGroup(D,rng(7),false);D.ver=3;return D}
@@ -1633,7 +1633,7 @@ function bsRecon(o,end){const O=addDs(OP_START(),-1);if(!(end>O))return o;if(RCC
   const vatCnt=c=>c.cat!=='세금납부'&&c.cat!=='보통예금'&&c.cat!=='유동부채'&&!NOVAT_ACC.includes(c.account);
   DB.cash.forEach(c=>{if(!inp(c.date))return;const out=c.type==='출금',A=mx(c,'amount'),k=c.account||'',cat=c.cat||'',dc=out?-A:A,iv=ivaPart(c);let dL=0,dA=0,nI=0,key='cashMisc';
     if(vatCnt(c)){if(!out&&!isRefund(c))dL+=iv;else if(out&&hasCfdi(c))dL-=iv;else if(isRefund(c)&&hasCfdi(c))dL+=iv}
-    if(k==='부가세 납부')dL-=A;if(k==='법인세 납부'&&c.date>=citY0())dL-=A;
+    if(k==='부가세 납부')dL-=A;if(k==='부가세 환급'&&!out)dA-=A;if(k==='법인세 납부'&&c.date>=citY0())dL-=A;
     if(c.link&&c.linkMod==='ap'&&apM.has(c.link)){const d=apM.get(c.link),a=mx(d,'amount'),e=effOf('ap',d,c.id);dL-=e;if(!isAdv(d)&&a)dA-=cfv(d)*e/a;key='vatClr';if(Math.abs(A-e)>0.005){add('unlinked',A-e);dL-=A-e}}
     else if(c.link&&c.linkMod==='ar'&&arM.has(c.link)){const d=arM.get(c.link),e=effOf('ar',d,c.id);dA-=e;dL-=e*vR(d);key='vatClr';if(Math.abs(A-e)>0.005){add('unlinked',-(A-e));dA-=A-e}}
     else if(cat==='보통예금')key='xfer';
@@ -1681,11 +1681,11 @@ function balance(end){
   const stLoan=sumBy(DB.cash.filter(r=>r.cat==='유동부채'&&r.account==='단기차입금'&&validD(r.date)&&r.date<=end),r=>(r.type==='입금'?1:-1)*mx(r,'amount'));
   const PL=payLiab(end),dep=sumBy(DB.cash.filter(r=>r.cat==='유동부채'&&r.account==='예수금'&&validD(r.date)&&r.date<=end),r=>(r.type==='입금'?1:-1)*mx(r,'amount'))+PL.whAcc-PL.whPaid,ssLiab=PL.ssAcc-PL.ssPaid,isnLiab=PL.isnAcc-PL.isnPaid;
   const accr=sumBy(DB.employees,e=>{const y0=minS(citY0(),end),a=accrual(e,y0,end),pd=t=>sumBy(DB.paid.filter(x=>x.emp===e.name&&x.type===t&&x.date>=y0&&x.date<=end),M('amount'));return a.ag-pd('Aguinaldo')+a.vp-pd('휴가수당')+a.sf-pd('저축기금')});
-  const v=vatCalc({start:'0000-01-01',end}), vatRec=vatAP(end), vatLiab=v.net-v.paid+vatAR(end);
+  const v=vatCalc({start:'0000-01-01',end}), vatRec=vatAP(end), vatRef=vrRecvAt(end), vatLiab=v.net-v.paid+vatAR(end)+vrReclass(end);
   const citLiab=citCum(end)-sumBy(DB.cash.filter(r=>r.account==='법인세 납부'&&r.date>=citY0()&&r.date<=end),M('amount'));
   let prepaid=0,apAdv=0;DB.ap.filter(a=>isAdv(a)&&a.date<=end).forEach(a=>{const v=apBalAt(a,end);if(v<0)prepaid-=v;else apAdv+=v});
-  const ap=ap0+apAdv,assets=cashBal+ar+inv+fixed+vatRec+prepaid, liab=ap+loans+stLoan+dep+ssLiab+isnLiab+accr+vatLiab+citLiab;
-  const o={cashBal,ar,inv,fixed,vatRec,prepaid,assets,ap,loans,stLoan,dep,ssLiab,isnLiab,accr,vatLiab,citLiab,liab,equity:assets-liab};
+  const ap=ap0+apAdv,assets=cashBal+ar+inv+fixed+vatRec+vatRef+prepaid, liab=ap+loans+stLoan+dep+ssLiab+isnLiab+accr+vatLiab+citLiab;
+  const o={cashBal,ar,inv,fixed,vatRec,vatRef,prepaid,assets,ap,loans,stLoan,dep,ssLiab,isnLiab,accr,vatLiab,citLiab,liab,equity:assets-liab};
   return bsRecon(o,end);
 }
 
@@ -1719,7 +1719,7 @@ const GROUPS=[
   {id:'dash',name:'대쉬보드',items:['dash-all']},
   {id:'fin',name:'재무회계',items:['bank','cf','cash','fs','fscons','ledger','hq','ap','ar','assets','loans','stock','mfg','cost','ped','arap']},
   {id:'rep',name:'보고자료',items:['repw','repfund','repm'],subs:[{id:'rep-w',name:'주간',items:['repw','repfund']},{id:'rep-m',name:'월간',items:['repm']}]},
-  {id:'tax',name:'세금',items:['cit','vat']},
+  {id:'tax',name:'세금',items:['cit','vat','vatref']},
   {id:'in',name:'입고관리',items:['vendors','inbound']},
   {id:'prod',name:'생산관리',items:['production']},
   {id:'out',name:'출고관리',items:['customers','prices','outbound']},
@@ -2612,7 +2612,7 @@ function fsPage(){
       ${plRow('이자비용 (차입금현황)','interest','ind')}${plRow('외환차손 (US$ 외상 결제)','fxLoss','ind')}${plRow('외화환산손실 (기말 환율 평가)','fxtLoss','ind')}${plRow('기타 영업외비용 (경리자료 · 송금수수료)','othExp','ind')}${plRow('법인세차감전이익','pre','sub')}${plRow('법인세비용 (ISR 30%, 법인세 화면)','tax','ind')}${plRow('당기순이익','ni','total')}</tbody></table></div></div>
     <div class="card"><header><h2>재무상태표</h2><span class="meta">각 기간 말일 기준 (진행 중인 기간은 오늘 기준)</span></header><div class="tw"><table class="stmt">
       ${head(P.map(p=>p.label+' 말'),false)}<tbody>
-      ${bsRow('자산 총계','assets','sub')}${bsRow('현금및현금성자산','cashBal','ind')}${bsRow('매출채권 (외상매출)','ar','ind')}${bsRow('재고자산 (원·부자재·제품, 재고조사 평가)','inv','ind')}${bsRow('유형자산 장부가액','fixed','ind')}${bsRow('부가세 대급금 (미지급 매입분 IVA)','vatRec','ind')}${bsRow('선급금 (Factura 전 선지급 잔액)','prepaid','ind')}${rcK.map(k=>rcRow(k,1)).join('')}
+      ${bsRow('자산 총계','assets','sub')}${bsRow('현금및현금성자산','cashBal','ind')}${bsRow('매출채권 (외상매출)','ar','ind')}${bsRow('재고자산 (원·부자재·제품, 재고조사 평가)','inv','ind')}${bsRow('유형자산 장부가액','fixed','ind')}${bsRow('부가세 대급금 (미지급 매입분 IVA)','vatRec','ind')}${bsRow('미수금 (부가세 환급)','vatRef','ind')}${bsRow('선급금 (Factura 전 선지급 잔액)','prepaid','ind')}${rcK.map(k=>rcRow(k,1)).join('')}
       ${bsRow('부채 총계','liab','sub')}${bsRow('매입채무 (외상매입)','ap','ind')}${bsRow('단기차입금 (경리자료)','stLoan','ind')}${bsRow('예수금 (ISR·IMSS·Infonavit 근로자분)','dep','ind')}${bsRow('미지급 사회보험료 (IMSS·RCV·Infonavit 회사부담금)','ssLiab','ind')}${bsRow('미지급 급여세 (ISN 주정부)','isnLiab','ind')}${bsRow('차입금 (차입금현황)','loans','ind')}${bsRow('미지급 인건비 (미지급금)','accr','ind')}${bsRow('부가세 예수금·미납부 (IVA)','vatLiab','ind')}${bsRow('미지급 법인세 (ISR, − 는 선급)','citLiab','ind')}${rcK.map(k=>rcRow(k,-1)).join('')}
       ${bsRow('자본 총계','equity','total')}${hasRc?`${eqRow(`기초 자본 (${esc(addDs(OP_START(),-1))} 자산 − 부채)`,x=>x.opDate?x.eq0:null)}${eqRow(`운영 시작(${esc(OP_START())}) 후 당기순이익`,x=>x.opDate?x.niCum:null)}${eqRow('외화환산 조정 (재무상태표는 현재 환율 평가)',x=>x.opDate?x.oci:null)}
       ${eqRow('대차 검증 (자산 − 부채 − 자본)',x=>x.opDate?x.bsDiff:null,'sub')}`:''}</tbody></table></div>
@@ -4322,7 +4322,7 @@ function entIS(e,P){
   return {sales:f('sales'),cogs:f('cogs'),sga:f('sga'),nonop:f('nonop'),tax:f('tax')};
 }
 function entBS(e,end,subs){
-  if(e.role==='지배기업'){const b=balance(end);return {cash:b.cashBal,ar:b.ar+b.vatRec+b.prepaid+(b.rcA||0),inv:b.inv,fixed:b.fixed,invest:sumBy(subs,s=>+s.invest||0),gw:0,ap:b.ap,loans:b.loans+b.stLoan,othl:b.dep+b.ssLiab+b.isnLiab+b.accr+b.vatLiab+b.citLiab+(b.rcL||0),capital:0}}
+  if(e.role==='지배기업'){const b=balance(end);return {cash:b.cashBal,ar:b.ar+b.vatRec+(b.vatRef||0)+b.prepaid+(b.rcA||0),inv:b.inv,fixed:b.fixed,invest:sumBy(subs,s=>+s.invest||0),gw:0,ap:b.ap,loans:b.loans+b.stLoan,othl:b.dep+b.ssLiab+b.isnLiab+b.accr+b.vatLiab+b.citLiab+(b.rcL||0),capital:0}}
   const r=(DB.entfs||[]).filter(x=>x.entity===e.name&&x.date<=end).sort((a,b)=>a.date<b.date?1:-1)[0]||{}, f=k=>mx(r,k);
   return {cash:f('cash'),ar:f('ar'),inv:f('inv'),fixed:f('fixed'),invest:0,gw:0,ap:f('ap'),loans:f('loans'),othl:f('othl'),capital:f('capital')};
 }
@@ -4538,6 +4538,32 @@ function vatPage(){
 }
 MODS.cit.dash=p=>{const c=citCalc(p);return kpiHTML([kv('과세소득 (추정)',money(c.base)),kv('법인세 ISR 30%',money(c.isr),'','warn'),kv('공제 불가 비용',money(c.nonded),'Factura 없음 · 비과세 급여 53%'),kv('실효세율',pct(c.pre>0?c.isr/c.pre:NaN),'세전이익 대비')])};
 MODS.vat.dash=p=>{const v=vatCalc(p);return kpiHTML([kv('매출세액',money(v.tras)),kv('매입세액',money(v.acr+v.ped),'수입 '+plain(v.ped)+' 포함'),kv(v.net>=0?'납부할 부가세':'환급·이월 부가세',money(Math.abs(v.net)),'',v.net>=0?'warn':'good'),kv('공제 불가 매입세액',money(v.noCr),'Factura 없음',v.noCr?'bad':'')])};
+/* ---------- 부가세 환급 미수금 ----------
+   부가세 신고에서 환급세액(Saldo a favor)이 생기면 그 달 말일에 미수금(부가세 환급)으로 잡고,
+   경리자료의 입금 "세금납부 · 부가세 환급"(원금)이 들어오면 오래된 신고분부터 차례로 지웁니다.
+   환급 이자(Intereses)는 영업외수익 · 이자수익, 물가조정액(Actualización)은 영업외수익 · 잡이익으로 따로 입금 처리합니다. */
+const VR_ACC='부가세 환급',vrYmEnd=r=>{const m=String(r.ym||'').match(/^(\d{4})-(\d{2})$/);return m?ds(new Date(+m[1],+m[2],0)):(validD(r.date)?r.date:'')};
+const vrCash=end=>DB.cash.filter(c=>c.account===VR_ACC&&c.type==='입금'&&validD(c.date)&&c.date<=end);
+const vrSatInc=end=>DB.cash.filter(c=>c.type==='입금'&&c.cat==='영업외수익'&&/^SAT\b|SERVICIO DE ADMINISTRACI[OÓ]N TRIBUTARIA/i.test(c.party||'')&&validD(c.date)&&c.date<=end);
+function vrAlloc(end){const L=(DB.vatref||[]).filter(r=>{const e=vrYmEnd(r);return e&&e<=end}).sort((a,b)=>(a.ym||'')<(b.ym||'')?-1:(a.ym||'')>(b.ym||'')?1:0),A=new Map();let pool=sumBy(vrCash(end),M('amount'));
+  L.forEach(r=>{const v=Math.min(pool,Math.max(0,+r.amount||0));A.set(r.id,v);pool-=v});return {A,extra:pool}}
+const vrRecv=(r,end)=>vrAlloc(end||'9999-12-31').A.get(r.id)||0;
+// 재무상태표: 미수금(부가세 환급) = 신고 환급세액(그 달 말일 기준) − 받은 원금
+const vrRecvAt=end=>sumBy((DB.vatref||[]).filter(r=>{const e=vrYmEnd(r);return e&&e<=end}),r=>+r.amount||0)-sumBy(vrCash(end),M('amount'));
+// 운영 시작 후 달의 환급세액은 앱의 부가세 계산(대변 잔액)에서 미수금으로 옮김
+const vrReclass=end=>{const o=OP_START().slice(0,7);return sumBy((DB.vatref||[]).filter(r=>(r.ym||'')>=o&&vrYmEnd(r)&&vrYmEnd(r)<=end),r=>+r.amount||0)};
+Object.assign(TONE,{'부분 수령':'warn','미수':'warn'});
+const vrSt=r=>{const v=vrRecv(r),a=+r.amount||0;return a-v<=0.5?'완료':v>0.005?'부분 수령':'미수'};
+Object.assign(MODS,{vatref:{name:'부가세 환급 미수금',desc:'부가세 신고의 환급세액(Saldo a favor)을 미수금으로 관리합니다. 경리자료에 "세금납부 · 부가세 환급"으로 입금하면 오래된 신고분부터 수령 처리되고, 환급 이자는 영업외수익으로 따로 봅니다',
+  data:'vatref',dated:false,noImport:1,toolbar:()=>'',
+  cols:[C('ym','대상 월 (YYYY-MM)','text'),C('date','신고·신청일','date'),C('amount','환급 신청액 (MXN)','money',{sum:1}),C('recv','수령 원금','money',{sum:1,calc:r=>vrRecv(r)}),C('bal','미수 잔액','money',{sum:1,calc:r=>(+r.amount||0)-vrRecv(r)}),
+    C('st','상태','calc',{pill:1,calc:r=>vrSt(r)}),C('folio','신청 번호 (Folio)','text',{opt:1}),C('memo','메모','text',{wide:1,opt:1})],
+  blank:p=>({ym:TODAY.slice(0,7),date:TODAY,amount:0,folio:'',memo:''}),
+  dash:p=>{const e=minS(p.end,TODAY),R=vrCash(e),I=vrSatInc(e);return kpiHTML([kv('부가세 환급 미수 잔액',money(vrRecvAt(e)),e+' 기준','warn','vatref'),kv('환급 원금 수령',money(sumBy(R,M('amount'))),R.length+'건'),kv('환급 이자·물가조정 (영업외수익)',money(sumBy(I,M('amount'))),I.length+'건','good')])},
+  after:p=>{const R=vrCash('9999-12-31'),I=vrSatInc('9999-12-31'),X=vrAlloc('9999-12-31').extra,L=[...R.map(c=>['원금 (미수금 상계)',c]),...I.map(c=>[c.account==='이자수익'?'이자 (영업외수익 · 이자수익)':'물가조정 등 (영업외수익 · '+(c.account||'')+')',c])].sort((a,b)=>a[1].date<b[1].date?-1:1);
+    return `${MODS.vatref.dash({end:TODAY})}<div class="card"><header><h2>SAT 환급 입금 내역 (경리자료)</h2><span class="meta">${L.length}건</span></header>${L.length?`<div class="tw"><table><thead><tr><th>입금일</th><th>은행</th><th>구분</th><th>적요</th><th class="n">금액 (MXN)</th></tr></thead><tbody>
+      ${L.map(([k,c])=>`<tr><td>${esc(c.date)}</td><td>${esc(c.bank||'')}</td><td>${esc(k)}</td><td>${esc(c.memo||c.item||'')}</td><td class="n">${money(mx(c,'amount'))}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">아직 환급 입금이 없습니다.</div>'}
+      <div class="body" style="font-size:12px;color:var(--faint)">처리 방법: 환급금이 들어오면 경리자료에 ① 원금은 <b>세금납부 · 부가세 환급</b> (부가세율 면세), ② 이자(Intereses)는 <b>영업외수익 · 이자수익</b>, ③ 물가조정액(Actualización)은 <b>영업외수익 · 잡이익</b>으로 나눠 입금 등록하고 거래처는 SAT로 적습니다. 원금은 위 미수금에서 오래된 달부터 지워집니다.${X>0.5?` <span class="neg">미수금으로 등록되지 않은 환급 원금 ${money(X)}이 있습니다. 대상 월의 환급 신청액을 등록해 주세요.</span>`:''}</div></div>`}}});
 
 /* ---------- excel import ---------- */
 let imp=null;
@@ -5581,7 +5607,7 @@ function bkUpload(){const i=document.createElement('input');i.type='file';i.acce
   if(BK.ok)await bkSync();try{renderNav()}catch(e){}})();
 /* ---------- Claude 자료함: PC 폴더(예: 바탕화면\work\YSM 자료함)와 그 하위 폴더에 Claude가 넣어 둔 *.ysm.json을 읽어 자료에 바로 반영 ----------
    파일 형식: {"app":"YSM SAP inbox","rows":{"ap":[{...}],"ar":[...],"cash":[...],"ped":[...]}} · 반영한 파일은 "반영완료" 하위 폴더로 옮김 · CFDI UUID가 이미 있으면 건너뜀 */
-const IB={h:null,ok:false,name:'',busy:false,last:null},IB_MODS=['ap','ar','cash','ped','inbound','outbound','hq','paid','loans','assets'];
+const IB={h:null,ok:false,name:'',busy:false,last:null},IB_MODS=['ap','ar','cash','ped','inbound','outbound','hq','paid','loans','assets','vatref'];
 async function ibConnect(){if(!window.showDirectoryPicker){toast('이 브라우저는 폴더 연결을 지원하지 않습니다. Chrome이나 Edge에서 열어 주세요');return}
   try{const h=await showDirectoryPicker({id:'ysm-inbox',mode:'readwrite'});if((await h.requestPermission({mode:'readwrite'}))!=='granted')return;IB.h=h;IB.ok=true;IB.name=h.name;await bkIDB('readwrite',st=>st.put(h,'ib'));toast(`Claude 자료함(${h.name})을 연결했습니다`);await ibScan(false);renderNav()}
   catch(e){if(e&&e.name!=='AbortError')toast('폴더 연결 실패: '+(e.message||e))}}
@@ -5725,7 +5751,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261201-143356';let VER_NEW=false;
+const APP_VER='20261201-154850';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
