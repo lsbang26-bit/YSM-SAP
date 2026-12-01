@@ -4216,8 +4216,9 @@ function axShift(n){const A=axS();if(n===0){A.a=TODAY;return}const md=A.md;
 function axToolbar(){const A=axS(),p=axP(),u=A.md==='week'?'주':A.md==='w4'?'4주':A.md==='month'?'달':A.md.slice(1)+'개월',now=p.start<=TODAY&&TODAY<=p.end;
   return `<div class="seg" role="group" aria-label="조회 단위">${AX_MD.map(([k,l])=>`<button data-axmd="${k}" class="${A.md===k?'on':''}" aria-pressed="${A.md===k}">${l}</button>`).join('')}</div>
     <div class="chips" role="group" aria-label="조회 기간"><button class="chip" data-axnav="-1">◀ 이전 ${u}</button><span class="chip on" aria-live="polite">${esc(p.label)}</span><button class="chip" data-axnav="1">다음 ${u} ▶</button>${now&&(A.md[0]!=='m'||A.md==='month'||A.a===TODAY)?'':`<button class="chip" data-axnav="0">오늘 기준</button>`}</div>
-    <input type="date" data-axdate="1" style="width:150px;flex:none" value="${esc(A.a)}" aria-label="기준일" title="기준일: 이 날짜가 들어간 주·달(4주는 이 주부터), 또는 이 날짜까지 최근 N개월">
-    <input type="search" data-axq="1" value="${esc(A.q||'')}" placeholder="거래처 검색" aria-label="거래처 검색" style="width:200px;flex:none">`}
+    <input type="date" data-axdate="1" style="width:140px;flex:none" value="${esc(A.a)}" aria-label="기준일" title="기준일: 이 날짜가 들어간 주·달(4주는 이 주부터), 또는 이 날짜까지 최근 N개월">
+    <input type="search" data-axq="1" value="${esc(A.q||'')}" placeholder="거래처 검색" aria-label="거래처 검색" style="width:140px;flex:none">
+    <button class="btn" data-axxls="1" style="margin-left:auto;flex:none" title="지금 조회한 AR/AP를 엑셀로 내려받습니다 (거래처별 · Factura별)">⇩ 엑셀 출력</button>`}
 // 통화별 합계 {MXN, USD}
 const axAdd=(o,c,v)=>{o[c]=(o[c]||0)+v},axSum=(L,k)=>{const t={};L.forEach(x=>AX_C.forEach(c=>{if(x[k][c])axAdd(t,c,x[k][c])}));return t};
 function axCell(o,cls){const k=AX_C.filter(c=>Math.abs((o||{})[c]||0)>0.004);return k.length?k.map(c=>{const v=o[c];return `<span class="${cls||''}${v<0?' neg':''}" style="white-space:nowrap">${fmtCur(v,c)}${c==='MXN'?' <span class="muted" style="font-size:10px">MXN</span>':''}</span>`}).join('<br>'):'<span class="muted">–</span>'}
@@ -4258,6 +4259,28 @@ function arapPage(){const p=axP(),A=axS(),R=axData('ar',p),P=axData('ap',p),W=A.
   k.forEach(x=>{if(x[3]==='bad'&&!nz(x[1]))x[3]=''});
   return `<div class="content">${axKpis(k)}${axCard('ar',p)}${axCard('ap',p)}
     <div class="body" style="font-size:12px;color:var(--faint);padding:0 4px 16px">금액은 거래 통화(MXN · US$) 그대로 표시합니다. ${W?`4주 보기는 ${esc(minS(p.end,TODAY))} 현재 잔액을 만기일이 들어간 주에 넣고, 이번 주 전에 만기가 지난 잔액은 연체로 봅니다. 만기일이 없는 건은 Factura 날짜 기준입니다.`:`기초 잔액은 기간 시작 전날, 기말 잔액은 기간 마지막 날 기준입니다. 수금·지급은 경리자료 연결분과 운영 전 정산을 날짜대로 반영하고 상계(Nota de crédito)도 포함합니다. 연체는 ${esc(minS(p.end,TODAY))} 기준으로 만기가 지난 미결 잔액입니다.`}</div></div>`}
+// AR/AP 엑셀 출력: 거래처별(통화별 한 줄) + Factura별 상세. 맑은 고딕 9
+async function arapXls(){const p=axP(),A=axS(),W=A.md==='w4'?axWeeks():null;
+  const L=await xlsStyleLib()||window.XLSX;if(!L){toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');return}
+  const rd=v=>Math.abs(v||0)<0.005?0:Math.round(v*100)/100,cl=c=>c==='USD'?'US$':'MXN',wl=w=>`${isoWeek(pd(w.start))}주차 (${w.start.slice(5).replace('-','/')}~${w.end.slice(5).replace('-','/')})`;
+  const ks=W?['pre','w0','w1','w2','w3','tot']:['open','add','set','close','due','od'];
+  const kl=md=>W?[`연체 (${W[0].start} 전 만기)`,...W.map(wl),'4주 합계']:['기초 잔액','기간 발생',md==='ar'?'수금·상계':'지급·상계','기말 잔액','기간 내 만기 (미결)','연체'];
+  const sheet=(title,H,D,tot)=>{const top=[[title],[`조회 기간: ${p.label} · 금액: 거래 통화 · 출력일 ${TODAY}`],[]],ws=L.utils.aoa_to_sheet(top.concat([H],D,tot)),F={name:'맑은 고딕',sz:9},bd={style:'thin',color:{rgb:'D0D5DD'}},B={top:bd,bottom:bd,left:bd,right:bd},rg=L.utils.decode_range(ws['!ref']),h0=top.length,f0=h0+1+D.length;
+    for(let R=rg.s.r;R<=rg.e.r;R++)for(let C=rg.s.c;C<=rg.e.c;C++){const a=L.utils.encode_cell({r:R,c:C});if(R<h0){if(ws[a])ws[a].s={font:Object.assign({},F,R===0?{bold:true}:{})};continue}
+      const c=ws[a]||(ws[a]={t:'s',v:''}),head=R===h0,foot=R>=f0;c.s={font:Object.assign({},F,head||foot?{bold:true}:{}),border:B,alignment:{vertical:'center',wrapText:head,horizontal:head?'center':c.t==='n'?'right':'left'}};
+      if(head)c.s.fill={fgColor:{rgb:'EEF1F5'}};if(foot)c.s.fill={fgColor:{rgb:'F7F8FA'}};if(c.t==='n')c.z='#,##0.00;[Red]-#,##0.00;"-"'}
+    ws['!cols']=H.map((h,i)=>({wch:Math.min(45,Math.max(10,...[h,...D.slice(0,400).map(x=>x[i])].map(v=>String(v??'').length+2)))}));ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:Math.min(5,H.length-1)}}];return ws};
+  const wb=L.utils.book_new();let any=0;
+  ['ar','ap'].forEach(md=>{const D=axData(md,p),nm=md==='ar'?'AR 외상매출':'AP 외상매입',pt=md==='ar'?'고객사':'공급처';if(D.length)any=1;
+    const S=[],tot=[];D.forEach(x=>AX_C.forEach(c=>{if(ks.some(k=>Math.abs(x[k][c]||0)>0.005))S.push([x.n,cl(c),x.cnt,...ks.map(k=>rd(x[k][c]))])}));
+    AX_C.forEach(c=>{const t=ks.map(k=>rd(sumBy(D,x=>x[k][c]||0)));if(t.some(v=>v))tot.push([`합계 (${cl(c)})`,cl(c),'',...t])});
+    L.utils.book_append_sheet(wb,sheet(`${nm} · 거래처별`,[pt,'통화','건수',...kl(md)],S,tot),md.toUpperCase()+' 거래처별');
+    const R=[];D.forEach(x=>x.rows.slice().sort((a,b)=>(W?a.d<b.d:a.r.date<b.r.date)?-1:1).forEach(y=>{const r=y.r;R.push([x.n,r.folio||r.ref||'',r.item||'',r.date||'',validD(r.due)?r.due:'',cl(y.c),...ks.map(k=>W?(k===y.k||k==='tot'?rd(y.v):0):rd(y[k]))])}));
+    L.utils.book_append_sheet(wb,sheet(`${nm} · Factura별`,[pt,'Factura','품목','Factura 날짜','만기일','통화',...kl(md)],R,[]),md.toUpperCase()+' Factura별')});
+  if(!any){toast('내보낼 자료가 없습니다');return}
+  const md=(AX_MD.find(x=>x[0]===A.md)||[,''])[1],q=(A.q||'').trim();
+  L.writeFile(wb,`AR_AP_${md}_${p.start}_${p.end}${q?'_'+q.replace(/[\\/:*?"<>|]/g,'').slice(0,30):''}.xlsx`);
+  if(L===window.XLSX&&!window.XLSXS)toast('글꼴 설정 없이 내려받았습니다 (서식 기능을 불러오지 못함)')}
 if(UI.ax)UI.ax.a=TODAY; // 열 때마다 오늘 기준
 Object.assign(MODS,{arap:{name:'AR/AP',desc:'외상매출(AR)·외상매입(AP)을 주간·4주·월간·최근 1/2/3개월 단위로 거래처별로 봅니다. 금액은 거래 통화. 거래처를 누르면 Factura별 내역이 열립니다',page:()=>arapPage(),toolbar:()=>axToolbar()}});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;if(t.dataset.axdate&&validD(t.value)){axS().a=t.value;saveUI();renderMain()}else if(t.dataset.axq!==undefined&&t.dataset.axq){axS().q=t.value;saveUI();renderMain()}});
@@ -5702,7 +5725,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261201-142819';let VER_NEW=false;
+const APP_VER='20261201-143356';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -5888,6 +5911,7 @@ document.addEventListener('click',e=>{
   if(d.fset){const [id,k,v]=d.fset.split('|');UI.flt=UI.flt||{};const f=UI.flt[id]=UI.flt[id]||{};f[k]=f[k]===v?'':v;saveUI();renderMain();return}
   if(d.go){go(d.go);return}
   if(d.axmd){axS().md=d.axmd;saveUI();renderMain();return}
+  if(d.axxls){arapXls();return}
   if(d.axnav){axShift(+d.axnav);saveUI();renderMain();return}
   if(d.repnav){const [md,n]=d.repnav.split('|'),k=md==='week'?'rpw':'rpm';UI[k]=+n?shift(repAnchor(md),md,+n):TODAY;saveUI();renderMain();return}
   if(d.repxls){d.repxls==='month'?mgXls():repXls(d.repxls);return}
