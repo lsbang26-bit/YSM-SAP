@@ -1427,11 +1427,20 @@ const rmUse=(s,e)=>sumBy(DB.production.filter(r=>r.date>=s&&r.date<=e),r=>(+r.ac
 // inventory value on a date from the 재고조사 valuation (실단가): month ends use the count (or expected stock),
 // other days roll the previous month-end quantity forward with the month's movements
 const VCACHE=new Map();
+// 재고 장부 (closing book): DB.invBook {YYYY-MM:{usd:{rm,wip,fg,cli},mxn,moldMxn,fx}} = 그 달 말 재고. 금액은 US$로 적혀 있고
+// MXN 장부금액(mxn, 원재료+재공품+제품+사급)은 closing book의 고정 환율(2026년 17.6455, 2025년 12월 19.319)로 환산한 값. 금형(상품) moldMxn은 별도 MXN 고정
+// 장부가 있는 달 말일 이후 날짜는 가장 최근 장부 월말 금액을 씀 (다음 장부가 들어올 때까지)
+let IBK=null,IBKS=null;
+function invBookAt(d){const B=DB&&DB.invBook;if(!B||!validD(d))return null;if(IBKS!==B||!IBK){IBKS=B;IBK=Object.keys(B).filter(k=>/^\d{4}-\d\d$/.test(k)).sort()}
+  let k=null;for(const y of IBK){if(monthEnd(y+'-01')<=d)k=y;else break}if(!k)return null;
+  const b=B[k],u=b.usd||{},n=x=>+u[x]||0,ut=n('rm')+n('wip')+n('fg')+n('cli'),r=ut?(+b.mxn||0)/ut:0;
+  return {rm:n('rm')*r,cli:n('cli')*r,wip:n('wip')*r,fg:n('fg')*r,mold:+b.moldMxn||0,book:k,rate:r,usd:ut}}
 function invVal(d){
   if(VCACHE.has(d))return VCACHE.get(d);
+  const bk=invBookAt(d);if(bk){const o={rm:bk.rm+bk.cli,wip:bk.wip,fg:bk.fg+bk.mold,book:bk};VCACHE.set(d,o);return o}
   const M=monthOf(d), rk='R'+M.start, R=VCACHE.get(rk)||stockRoll(M), before=addDs(M.start,-1), atEnd=d===M.end;
   const v=rows=>sumBy(rows,r=>{if(atEnd)return Math.max(0,valOf(r));const io=stockIO(DB,r.item,r.kind,before,d);return Math.max(0,r.open+io.i-io.o)*r.u});
-  VCACHE.set(rk,R);const out={rm:v(R.raw)+v(R.sub),fg:v(R.prods)};VCACHE.set(d,out);return out;
+  VCACHE.set(rk,R);const out={rm:v(R.raw)+v(R.sub),wip:0,fg:v(R.prods)};VCACHE.set(d,out);return out;
 }
 const rmInv=d=>invVal(d).rm;
 // expenses = 외상매입 발생분 + 경리자료 직접 지급분 (by account)
@@ -1514,7 +1523,7 @@ function mfgCalc(p){
   const L=laborCost(MFG_DEPTS,p), wage=L.wage+expBy('제조비용','노무비',p), social=L.social, allow=deptAllow(MFG_DEPTS,p), retire=finiqBy('생산',p), labor=wage+social+allow+retire, hq=hqAlloc(p).mfg;
   const dep=sumBy(DB.assets.filter(isMfgAsset),r=>assetDep(r,p)), ex={};
   MFG_EXP.forEach(a=>ex[a]=expBy('제조비용',a,p));
-  const overhead=dep+sumBy(MFG_EXP,a=>ex[a])+hq, total=rm+labor+overhead, begWIP=0, endWIP=0, cogm=total+begWIP-endWIP, begFG=invVal(addDs(p.start,-1)).fg, endFG=invVal(p.end).fg;
+  const overhead=dep+sumBy(MFG_EXP,a=>ex[a])+hq, total=rm+labor+overhead, I0=invVal(addDs(p.start,-1)), I1=invVal(p.end), begWIP=I0.wip||0, endWIP=I1.wip||0, cogm=total+begWIP-endWIP, begFG=I0.fg, endFG=I1.fg;
   return {begRM,purch,transfer,endRM,rm,wage,social,allow,retire,labor,dep,ex,hq,overhead,total,begWIP,endWIP,cogm,begFG,endFG,cogs:cogm+begFG-endFG};
 }
 // exchange rates: each US$ document keeps its booking rate (fx); month-end closing rates (fxHist) revalue open balances; today uses the 환율 setting
@@ -1671,10 +1680,18 @@ function bsRecon(o,end){const O=addDs(OP_START(),-1);if(!(end>O))return o;if(RCC
   const rcA=sumBy(Object.values(rc).filter(v=>v>0),v=>v),rcL=-sumBy(Object.values(rc).filter(v=>v<0),v=>v),eq0=B0.equity,oci=-fx;
   const A=o.assets+rcA,L=o.liab+rcL,equity=eq0+PL+oci;
   const out={rc,rcA,rcL,assets:A,liab:L,eq0,niCum:PL,oci,equity,bsDiff:A-L-equity,opDate:O};RCC.set(end,out);return Object.assign(o,out)}
-function balance(end){
+// 기초 잔액 (closing book 시산표): DB.opening {date, groups:[{k,l,side:'A'|'L',keys,tb}], othA:[[계정,금액]], othL:[[계정,금액]], invTb}
+// 시산표 날짜(운영 시작 전날) 이후의 재무상태표에 (시산표 − 앱 잔액) 차이를 '기초 잔액 조정'으로, 앱이 관리하지 않는 계정(사용권자산·리스부채·이연법인세 등)을 '기타 자산·부채'로 더함
+function opAdj(o,end){const OP=DB&&DB.opening;if(!OP||!validD(OP.date)||end<OP.date)return o;
+  if(!RCC.has('raw0'))RCC.set('raw0',balRaw(OP.date));const R0=RCC.get('raw0'),det=[];let aA=0,aL=0;
+  (OP.groups||[]).forEach(g=>{const app=sumBy(g.keys||[],k=>+R0[k]||0),d=(+g.tb||0)-app;det.push({k:g.k,l:g.l,side:g.side,tb:+g.tb||0,app,d});if(g.side==='L')aL+=d;else aA+=d});
+  const othA=sumBy(OP.othA||[],x=>+x[1]||0),othL=sumBy(OP.othL||[],x=>+x[1]||0);
+  o.opAdjA=aA;o.opAdjL=aL;o.othA=othA;o.othL=othL;o.opDet=det;o.assets+=aA+othA;o.liab+=aL+othL;o.equity=o.assets-o.liab;return o}
+function balance(end){return bsRecon(opAdj(balRaw(end),end),end)}
+function balRaw(end){
   const cashBal=cashBefore(addDs(end,1));
   const ar=sumBy(DB.ar.filter(r=>r.date<=end),r=>arBalAt(r,end));
-  const iv=invVal(end), inv=iv.rm+iv.fg;
+  const iv=invVal(end), inv=iv.rm+(iv.wip||0)+iv.fg;
   const fixed=sumBy(DB.assets.filter(r=>r.acq<=end),r=>mx(r,'cost')-assetAccum(r,end));
   const ap0=sumBy(DB.ap.filter(r=>r.date<=end&&!isAdv(r)),r=>apBalAt(r,end));
   const loans=sumBy(DB.loans,r=>loanBalAt(r,end));
@@ -1685,8 +1702,7 @@ function balance(end){
   const citLiab=citCum(end)-sumBy(DB.cash.filter(r=>r.account==='법인세 납부'&&r.date>=citY0()&&r.date<=end),M('amount'));
   let prepaid=0,apAdv=0;DB.ap.filter(a=>isAdv(a)&&a.date<=end).forEach(a=>{const v=apBalAt(a,end);if(v<0)prepaid-=v;else apAdv+=v});
   const ap=ap0+apAdv,assets=cashBal+ar+inv+fixed+vatRec+vatRef+prepaid, liab=ap+loans+stLoan+dep+ssLiab+isnLiab+accr+vatLiab+citLiab;
-  const o={cashBal,ar,inv,fixed,vatRec,vatRef,prepaid,assets,ap,loans,stLoan,dep,ssLiab,isnLiab,accr,vatLiab,citLiab,liab,equity:assets-liab};
-  return bsRecon(o,end);
+  return {cashBal,ar,inv,fixed,vatRec,vatRef,prepaid,assets,ap,loans,stLoan,dep,ssLiab,isnLiab,accr,vatLiab,citLiab,liab,equity:assets-liab};
 }
 
 /* ---------- suggestions ---------- */
@@ -2594,6 +2610,19 @@ function fsPeriods(){
     return {start:ds(new Date(y,v-1,1)),end:ds(new Date(y,v,0)),label:`${y}.${pad(v)}`};
   });
 }
+// 기초 잔액 대사표: 시산표(closing book) vs 앱 잔액 (운영 시작 전날)
+function openCard(){const OP=DB.opening;if(!OP||!validD(OP.date))return '';const B=balance(OP.date),D=B.opDet||[],iv=invVal(OP.date),bk=iv.book;
+  const r=(l,tb,app,cls='ind')=>`<tr class="${cls}"><td>${esc(l)}</td><td class="n">${tb==null?'–':money(tb)}</td><td class="n">${app==null?'–':money(app)}</td><td class="n${tb!=null&&app!=null&&tb-app<0?' neg':''}">${tb==null||app==null?'–':money(tb-app)}</td></tr>`;
+  const sd=s=>D.filter(x=>x.side===s).map(x=>r(x.l,x.tb,x.app)).join('');
+  return `<div class="card"><header><h2>기초 잔액 대사 (${esc(OP.date)} 시산표 ↔ 앱)</h2><span class="meta">단위 MXN · ${esc(OP.src||'closing book')}</span></header><div class="tw"><table class="stmt">
+    <thead><tr><th>계정</th><th class="n">시산표</th><th class="n">앱 잔액</th><th class="n">조정 (시산표 − 앱)</th></tr></thead><tbody>
+    <tr class="sub"><td colspan="4">자산</td></tr>${sd('A')}
+    ${r('재고자산 (앱은 closing book 재고 평가액 사용, 조정 안 함)',+OP.invTb||null,B.inv)}
+    ${(OP.othA||[]).map(([l,v])=>r(l,+v,null)).join('')}
+    <tr class="sub"><td colspan="4">부채</td></tr>${sd('L')}
+    ${(OP.othL||[]).map(([l,v])=>r(l,+v,null)).join('')}
+    ${r('자본 (자산 − 부채)',OP.equityTb!=null?+OP.equityTb:null,B.equity,'total')}</tbody></table></div>
+    <div class="body"><p class="note">시산표에 있는데 앱이 따로 관리하지 않는 계정은 '기타 자산·부채'로 시산표 금액을 그대로 두고, 앱이 관리하는 계정은 차이를 '기초 잔액 조정'으로 더해 ${esc(OP.date)} 재무상태표를 시산표와 맞춥니다. 그 뒤 달은 앱 거래로 움직이고 조정액은 그대로 이어집니다.${bk?` 재고는 closing book ${esc(bk.book)}월 말 US$ ${money(bk.usd)} (원재료·재공품·제품·사급)를 1 US$ = ${bk.rate.toFixed(4)} MXN으로 환산하고 금형(상품) ${money(bk.mold)} MXN을 더한 금액입니다. 시산표 재고 ${money(+OP.invTb||0)}와의 차이 ${money((+OP.invTb||0)-B.inv)}는 자본 차이로 남습니다.`:''}</p></div></div>`}
 function fsPage(){
   const P=fsPeriods(), multi=P.length>1;
   const I=P.map(income), B=P.map(p=>balance(minS(p.end,TODAY)));
@@ -2605,6 +2634,7 @@ function fsPage(){
   const bsRow=(l,k,cls='')=>`<tr class="${cls}${FSD_BS[k]?' fsd':''}"${FSD_BS[k]?` data-fsd="b:${k}" title="눌러서 상세 내역 보기"`:''}><td>${l}</td>${B.map((x,i)=>`<td class="n${x[k]<0?' neg':''}">${mo(cv(x[k],i))}</td>`).join('')}</tr>`;
   const rcK=Object.keys(RC_LBL).filter(k=>B.some(x=>x.rc&&x.rc[k])),rcRow=(k,sg)=>B.some(x=>x.rc&&x.rc[k]&&Math.sign(x.rc[k])===sg)?`<tr class="ind"><td>${esc(RC_LBL[k])}</td>${B.map((x,i)=>{const v=x.rc&&x.rc[k]&&Math.sign(x.rc[k])===sg?sg*x.rc[k]:0;return `<td class="n">${v?mo(cv(v,i)):'<span class="muted">–</span>'}</td>`}).join('')}</tr>`:'';
   const eqRow=(l,f,cls='ind')=>`<tr class="${cls}"><td>${l}</td>${B.map((x,i)=>{const v=f(x);return v==null?'<td class="n"><span class="muted">–</span></td>':`<td class="n${v<0?' neg':''}">${mo(cv(v,i))}</td>`}).join('')}</tr>`,hasRc=B.some(x=>x.opDate);
+  const opRow=(l,k)=>B.some(x=>x[k]!=null)?eqRow(esc(l),x=>x[k]!=null?x[k]:null):'';
   const head=(cols,sum)=>`<thead><tr><th>계정</th>${cols.map(c=>`<th class="n">${esc(c)}</th>`).join('')}${sum?'<th class="n sum">합계</th>':''}</tr></thead>`;
   return `<div class="content">
     <div class="card"><header><h2>손익계산서</h2><span class="meta">${esc(P.map(p=>p.label).join(' · '))}${KW?` · 원화 환산 (${P.map((p,i)=>`${p.end.slice(0,4)}년 1 MXN = ${kr[i]}원${krwFix(p.end)?' 고정':''}`).filter((v,i,a)=>a.indexOf(v)===i).join(', ')})`:''}</span></header><div class="tw"><table class="stmt">
@@ -2616,8 +2646,8 @@ function fsPage(){
       ${plRow('이자비용 (차입금현황)','interest','ind')}${plRow('외환차손 (US$ 외상 결제)','fxLoss','ind')}${plRow('외화환산손실 (기말 환율 평가)','fxtLoss','ind')}${plRow('기타 영업외비용 (경리자료 · 송금수수료)','othExp','ind')}${plRow('법인세차감전이익','pre','sub')}${plRow('법인세비용 (ISR 30%, 법인세 화면)','tax','ind')}${plRow('당기순이익','ni','total')}</tbody></table></div></div>
     <div class="card"><header><h2>재무상태표</h2><span class="meta">각 기간 말일 기준 (진행 중인 기간은 오늘 기준)</span></header><div class="tw"><table class="stmt">
       ${head(P.map(p=>p.label+' 말'),false)}<tbody>
-      ${bsRow('자산 총계','assets','sub')}${bsRow('현금및현금성자산','cashBal','ind')}${bsRow('매출채권 (외상매출)','ar','ind')}${bsRow('재고자산 (원·부자재·제품, 재고조사 평가)','inv','ind')}${bsRow('유형자산 장부가액','fixed','ind')}${bsRow('부가세 대급금 (미지급 매입분 IVA)','vatRec','ind')}${bsRow('미수금 (부가세 환급)','vatRef','ind')}${bsRow('선급금 (Factura 전 선지급 잔액)','prepaid','ind')}${rcK.map(k=>rcRow(k,1)).join('')}
-      ${bsRow('부채 총계','liab','sub')}${bsRow('매입채무 (외상매입)','ap','ind')}${bsRow('단기차입금 (경리자료)','stLoan','ind')}${bsRow('예수금 (ISR·IMSS·Infonavit 근로자분)','dep','ind')}${bsRow('미지급 사회보험료 (IMSS·RCV·Infonavit 회사부담금)','ssLiab','ind')}${bsRow('미지급 급여세 (ISN 주정부)','isnLiab','ind')}${bsRow('차입금 (차입금현황)','loans','ind')}${bsRow('미지급 인건비 (미지급금)','accr','ind')}${bsRow('부가세 예수금·미납부 (IVA)','vatLiab','ind')}${bsRow('미지급 법인세 (ISR, − 는 선급)','citLiab','ind')}${rcK.map(k=>rcRow(k,-1)).join('')}
+      ${bsRow('자산 총계','assets','sub')}${bsRow('현금및현금성자산','cashBal','ind')}${bsRow('매출채권 (외상매출)','ar','ind')}${bsRow(B.some(x=>x.othA!=null)||DB.invBook?'재고자산 (원재료·재공품·제품·금형, closing book)':'재고자산 (원·부자재·제품, 재고조사 평가)','inv','ind')}${bsRow('유형자산 장부가액','fixed','ind')}${bsRow('부가세 대급금 (미지급 매입분 IVA)','vatRec','ind')}${bsRow('미수금 (부가세 환급)','vatRef','ind')}${bsRow('선급금 (Factura 전 선지급 잔액)','prepaid','ind')}${opRow('기타 자산 (사용권자산·이연법인세·보증금 등, 시산표 고정)','othA')}${opRow('기초 잔액 조정 · 자산 (시산표 − 앱)','opAdjA')}${rcK.map(k=>rcRow(k,1)).join('')}
+      ${bsRow('부채 총계','liab','sub')}${bsRow('매입채무 (외상매입)','ap','ind')}${bsRow('단기차입금 (경리자료)','stLoan','ind')}${bsRow('예수금 (ISR·IMSS·Infonavit 근로자분)','dep','ind')}${bsRow('미지급 사회보험료 (IMSS·RCV·Infonavit 회사부담금)','ssLiab','ind')}${bsRow('미지급 급여세 (ISN 주정부)','isnLiab','ind')}${bsRow('차입금 (차입금현황)','loans','ind')}${bsRow('미지급 인건비 (미지급금)','accr','ind')}${bsRow('부가세 예수금·미납부 (IVA)','vatLiab','ind')}${bsRow('미지급 법인세 (ISR, − 는 선급)','citLiab','ind')}${opRow('기타 부채 (리스부채·미지급금 등, 시산표 고정)','othL')}${opRow('기초 잔액 조정 · 부채 (시산표 − 앱)','opAdjL')}${rcK.map(k=>rcRow(k,-1)).join('')}
       ${bsRow('자본 총계','equity','total')}${hasRc?`${eqRow(`기초 자본 (${esc(addDs(OP_START(),-1))} 자산 − 부채)`,x=>x.opDate?x.eq0:null)}${eqRow(`운영 시작(${esc(OP_START())}) 후 당기순이익`,x=>x.opDate?x.niCum:null)}${eqRow('외화환산 조정 (재무상태표는 현재 환율 평가)',x=>x.opDate?x.oci:null)}
       ${eqRow('대차 검증 (자산 − 부채 − 자본)',x=>x.opDate?x.bsDiff:null,'sub')}`:''}</tbody></table></div>
       ${hasRc?`<div class="body"><p class="note">운영 시작 전날 자산 − 부채를 기초 자본으로 두고, 그 뒤 거래를 차변·대변으로 풀어 맞춥니다. 화면마다 인식 기준이 달라 생기는 금액(출고와 Factura, 급여 발생과 지급, 이자 발생과 지급 등)은 위의 대사 계정으로 보여 줍니다. 외상매출·외상매입·차입금 잔액은 그 날짜까지 연결된 입출금 기준입니다.</p></div>`:''}</div>
@@ -2627,6 +2657,7 @@ function fsPage(){
     <div class="card"><header><h2>월말 환율 (외화환산 기준)</h2><span class="meta">US$ 외상매출·외상매입·차입금 잔액을 이 환율로 평가합니다</span></header><div class="body"><div class="fxgrid">
       ${(DB.fxHist||[]).slice().sort((a,b)=>a.date<b.date?-1:1).slice(-12).map(h=>`<label><span>${+h.date.slice(5,7)}월 말 <small>${h.date.slice(0,4)}</small></span><input class="cell n" type="number" step="any" data-fxh="${h.date}" value="${h.rate}"></label>`).join('')}
     </div></div></div>
+    ${openCard()}
     ${krwFixCard()}
     ${fxBmxCard()}
     <div class="card"><div class="body">
@@ -4069,8 +4100,10 @@ function mgAuto(ym){const pv=mgPrev(ym),fx=pv&&+pv.fx||78,K=v=>Math.round((v||0)
   const st=ym+'-01',p=period(st,'month'),end=p.end<TODAY?p.end:TODAY,q={start:p.start,end},part=end<p.end;
   const I=income(q),m=mfgCalc(q),e=a=>(m.ex||{})[a]||0,sx=a=>expBy('판관비용',a,q);
   const scrap=sumBy(DB.cash.filter(r=>r.type==='입금'&&inP(r,q)&&/scrap|스크랩/i.test([r.memo,r.item,r.party,r.desc].join(' '))),r=>mx(r,'amount')-ivaPart(r));
-  // 앱 재고 금액은 경영회의자료 재고와 맞지 않아 재고증감은 넣지 않고, 원부재료는 이달 매입액으로 봄
-  const out=e('외주가공비'),fgd=0,mat=m.purch+out,ovh=m.overhead-out,pw=e('전력비')+e('가스수도료'),ex4=[m.dep,pw,e('소모품비'),e('수선비'),e('운반비')];
+  // 이달 말 재고 장부(closing book)가 있으면 재고증감 = 기말 − 기초 (금형 제외), 재료비 = 원부재료 + 외주비 − 재고증감 (경영회의자료와 같은 방식)
+  // 장부가 없으면 앱 재고 금액이 경영회의자료 재고와 맞지 않아 재고증감은 넣지 않고, 원부재료는 이달 매입액으로 봄
+  const b0=invBookAt(addDs(p.start,-1)),b1=invBookAt(p.end),bkOK=!!(b0&&b1&&b1.book===ym&&b0.book!==ym),btot=b=>b.rm+b.cli+b.wip+b.fg;
+  const out=e('외주가공비'),fgd=bkOK?btot(b1)-btot(b0):0,mat=m.purch+out-fgd,ovh=m.overhead-out,pw=e('전력비')+e('가스수도료'),ex4=[m.dep,pw,e('소모품비'),e('수선비'),e('운반비')];
   const sw=I.wage+I.social+I.allow,slog=sx('운반비');
   const gross=I.sales-mat-m.labor-ovh,opv=gross-I.sga;
   const act={매출액:I.sales,스크랩:scrap,재료비:mat,원부재료:m.purch,외주비:out,재고증감:fgd,노무비:m.labor,정규직:m.labor,용역비:0,제조경비:ovh,감가상각비:m.dep,전력비:pw,소모품비:e('소모품비'),수선비:e('수선비'),물류비:e('운반비'),기타:ovh-sumBy(ex4,x=>x),
@@ -4085,7 +4118,9 @@ function mgAuto(ym){const pv=mgPrev(ym),fx=pv&&+pv.fx||78,K=v=>Math.round((v||0)
   if(pv&&pv.hc&&hcN){const L=hcYms(pv.ym||ym,pv.hc.m).filter(([y])=>y<ym);for(let y=ymAdd(pv.ym||ym,1);y<ym;y=ymAdd(y,1))L.push([y,+y.slice(5)+'월',hcDetail(y).tot.cur]);L.push([ym,mn,hcN]);
     const W=L.slice(-12),m={};W.forEach(([,k,v])=>m[k]=v);const prev=W.length>1?W[W.length-2][2]:pv.hc.cur;
     hc={cur:hcN,reg:hcN,con:0,prev,avg:null,m};const v=Object.values(m);hc.avg=Math.round(v.reduce((s,x)=>s+x,0)/v.length)}
-  const inv=null;
+  // 재고현황: 장부 US$ 금액을 경영회의자료와 같은 원/달러 환율(invBook의 krwUsd)로, 없으면 MXN 장부금액 × 환율로 백만원 환산. 재고일수 = 재고 ÷ (매출 ÷ 25)
+  let inv=null;if(bkOK){const ku=+(DB.invBook[ym]||{}).krwUsd||0,KB=b=>{const c=v=>ku&&b.rate?Math.round(v/b.rate*ku/1e6):K(v);return {tot:c(btot(b)),fg:c(b.fg),wip:c(b.wip+b.cli),rm:c(b.rm)}},S=K(I.sales),dy=v=>S?Math.round(v/(S/25)):null;
+    const cur=KB(b1),prev=KB(b0);inv={sales:S,cur,prev,days:{tot:dy(cur.tot),fg:dy(cur.fg),wip:dy(cur.wip),rm:dy(cur.rm)},prevDays:null}}
   let trend=null;if(pv&&pv.trend){const T=pv.trend,v={매출액:act.매출액,재료비:act.재료비,급여:act.노무비+sw,순이익:act.순이익};trend={m:T.m.concat(T.m.includes(mn)?[]:[mn]),rows:T.rows.map(([l,a,pc])=>[l,(T.m.includes(mn)?a.slice(0,T.m.indexOf(mn)):a).concat([K(v[l])]),pc])}}
   // 주요사항: 목표 대비·전월 대비 차이를 계산해 자동으로 적음 (억 단위)
   const eok=v=>(v/100).toFixed(2).replace(/\.?0+$/,'')+'억',sg=v=>(v>=0?'+':'−')+eok(Math.abs(v)),ar=(a,b)=>b&&Math.abs((a-b)/b)<=3?` (${a>=b?'▲':'▼'}${Math.abs((a-b)/Math.abs(b)*100).toFixed(1)}%)`:'';
@@ -4103,7 +4138,7 @@ function mgAuto(ym){const pv=mgPrev(ym),fx=pv&&+pv.fx||78,K=v=>Math.round((v||0)
   if(!A('감가상각비')&&(T('감가상각비')||0)>0)W.push([1,'⚠ 감가상각비가 0입니다. 자산현황의 감가상각 자료를 확인해 주세요']);
   if(W.length)notes.push([0,'확인 필요'],...W);
   if(miss.length)notes.splice(1,0,[0,`⚠ ${miss.join('·')} 자료가 덜 들어와 영업이익·순이익이 실제보다 크게 나옵니다`]);
-  notes.push([0,'재고현황은 앱 재고 금액이 경영회의자료 재고와 기준이 달라 넣지 않았습니다. 원부재료는 이달 매입액 기준입니다']);
+  notes.push(bkOK?[0,`재고는 closing book ${mn} 말 장부 금액입니다. 재고증감 ${K(fgd)}백만원을 재료비에 반영했습니다 (금형 제외)`]:[0,'재고현황은 이달 재고 장부(closing book)가 없어 넣지 않았습니다. 재고증감 없이 원부재료는 이달 매입액 기준입니다']);
   if(part)notes.push([0,`${mn}은 아직 진행 중이라 비용·매출이 다 들어오지 않았습니다. 월말 마감 뒤 다시 확인해 주세요`]);
   // 행 메모: 목표·전월과 크게 다른 항목과 자료 누락이 의심되는 항목
   rows.forEach((r,i)=>{const a=r[3][3],t=r[3][2],b=r[3][4],k=keys[i],m=[],big=(x,y)=>x!=null&&y!=null&&Math.abs(x-y)>=10&&(!y||Math.abs((x-y)/y)>=0.15);
@@ -4121,7 +4156,7 @@ const mgN=v=>v==null||v===''?'<span class="muted">–</span>':`<span class="${v<
 const mgP=v=>isFinite(v)?(v*100).toFixed(1)+'%':'–';
 // 달성률: 수익 항목은 실적÷목표, 비용 항목은 목표÷실적 (경영회의자료와 같은 방식). 목표나 실적이 0 이하이면 표시하지 않음
 const mgAch=(k,t,a)=>!(t>0&&a>0)?'–':mgP(k==='cost'?t/a:a/t);
-function mgPL(G){const P=G.pl,C=P.cols,si=P.rows[0][3],a=C.indexOf(P.act),t=C.indexOf(P.tgt),nx=C.indexOf(P.next),pr=!!G.auto,df=(x,y)=>x==null||y==null?null:x-y;
+function mgPL(G){const P=G.pl,C=P.cols,si=P.rows[0][3],a=C.indexOf(P.act),t=C.indexOf(P.tgt),nx=C.indexOf(P.next),pr=!!G.auto||/실적$/.test(P.next||''),df=(x,y)=>x==null||y==null?null:x-y;
   return `<div class="card"><header><h2>손익현황</h2><span class="meta">단위 ${esc(G.unit||'백만원')}${G.fx?' · 환율 '+esc(G.fx):''} · 비율은 매출액 대비 · 항목을 누르면 상세 자료</span></header><div class="tw frz mgfz"><table class="stmt mgt">
     <thead><tr><th rowspan="2">구분</th>${C.map(c=>`<th class="n" colspan="2">${esc(c)}</th>`).join('')}<th class="n" colspan="2">${esc(P.act)} 목표 대비</th>${nx>=0?`<th class="n">${pr?esc(P.act)+' − '+esc(P.next):esc(P.next)+' − '+esc(P.act)}</th>`:''}<th rowspan="2">메모</th></tr>
     <tr>${C.map(()=>'<th class="n">금액</th><th class="n">비율</th>').join('')}<th class="n">차이</th><th class="n">달성률</th>${nx>=0?'<th class="n">증감</th>':''}</tr></thead><tbody>
@@ -4309,7 +4344,7 @@ function mfgPage(){
     ['Ⅳ. 당기총제조비용',x=>x.total,'total'],
     ['기초재공품재고액',x=>x.begWIP,'ind',d=>first(d).begWIP],['기말재공품재고액',x=>x.endWIP,'ind',d=>last(d).endWIP],
     ['Ⅴ. 당기제품제조원가',x=>x.cogm,'sub'],
-    ['기초제품재고액',x=>x.begFG,'ind',d=>first(d).begFG],['기말제품재고액',x=>x.endFG,'ind',d=>last(d).endFG],
+    ['기초제품·상품(금형)재고액',x=>x.begFG,'ind',d=>first(d).begFG],['기말제품·상품(금형)재고액',x=>x.endFG,'ind',d=>last(d).endFG],
     ['Ⅵ. 매출원가',x=>x.cogs,'total']];
   return `<div class="content">
     <div class="card"><header><h2>제조원가명세서</h2><span class="meta">${esc(P.map(p=>p.label).join(' · '))}</span></header>${stmtTable(P.map(p=>p.label),D,rows,multi)}</div>
@@ -5763,6 +5798,10 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(j&&!isX&&Array.isArray(j.finiq)){const F=Array.isArray(DB.finiq)?DB.finiq.slice():[];j.finiq.forEach(c=>{if(!c||!validD(c.date)||!(+c.perc>0))return;const k=String(c.no||c.name)+'|'+c.date,i=F.findIndex(x=>String(x.no||x.name)+'|'+x.date===k),v=Object.assign({id:i>=0?F[i].id:uid()},c,{dept:c.dept==='관리'?'관리':'생산'});if(i>=0)F[i]=v;else F.push(v);by.paytax=(by.paytax||0)+1;n++});DB.finiq=F;TXC=null;calcReset();j.rows=j.rows||{}}
       if(j&&!isX&&Array.isArray(j.cedula)){j.cedula.forEach(c=>{if(!c||!/^\d{4}-\d\d$/.test(c.ym||'')||!CED_IN[c.kind])return;DB.sscedula=Object.assign({},DB.sscedula||{},{[c.ym+'|'+c.kind]:c});by.paytax=(by.paytax||0)+1;n++});j.rows=j.rows||{}}
       if(j&&!isX&&j.mgmt&&j.mgmt.ym){DB.mgmt=Object.assign({},DB.mgmt||{},{[j.mgmt.ym]:j.mgmt});UI.mgym=j.mgmt.ym;by.repm=(by.repm||0)+1;n++;j.rows=j.rows||{}}
+      // closing book (경영회의자료 폴더 엑셀): 여러 달 경영실적 mgmts [{ym,...}], 월말 재고 장부 invBook {ym:{usd,mxn,moldMxn}}, 기초 시산표 opening {date,groups,othA,othL} (같은 달·같은 키는 새 자료로 바꿈)
+      if(j&&!isX&&Array.isArray(j.mgmts)){const M=Object.assign({},DB.mgmt||{});j.mgmts.forEach(g=>{if(!g||!/^\d{4}-\d\d$/.test(g.ym||''))return;if(M[g.ym]&&!M[g.ym].hist&&g.hist)return;M[g.ym]=g;by.repm=(by.repm||0)+1;n++});DB.mgmt=M;j.rows=j.rows||{}}
+      if(j&&!isX&&j.invBook&&typeof j.invBook==='object'){const B=Object.assign({},DB.invBook||{});Object.keys(j.invBook).forEach(k=>{if(/^\d{4}-\d\d$/.test(k)){B[k]=j.invBook[k];n++}});DB.invBook=B;by.stock=(by.stock||0)+1;VCACHE.clear();calcReset();j.rows=j.rows||{}}
+      if(j&&!isX&&j.opening&&validD(j.opening.date)){DB.opening=j.opening;by.fs=(by.fs||0)+1;n++;calcReset();j.rows=j.rows||{}}
       // apSync: 지우기(del)와 새 건을 함께 담은 외상매입 교체 파일 (예전 버전은 이 키를 모르므로 손대지 않고 남겨 둠)
       if(j&&!isX&&Array.isArray(j.apSync))j.rows=Object.assign({},j.rows,{ap:j.apSync});
       if(!j||!j.rows)continue;files++;let k=0;IB_MODS.forEach(mod=>(j.rows[mod]||[]).forEach(x=>{const a=ibAdd(mod,x);k+=a;if(a)by[mod]=(by[mod]||0)+a}));n+=k;
@@ -5787,7 +5826,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261202-114924';let VER_NEW=false;
+const APP_VER='20261202-123430';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
