@@ -2148,8 +2148,12 @@ function tableHTML(m,p,modId){
     ${shown.map(r=>`<tr data-row="${r.id}" class="${r.id===flashId?'flash':''}${S.has(r.id)?' sel':''}${r.isNew?' newrow':''}"><td class="ck"><input type="checkbox" data-selrow="${modId}" value="${r.id}" aria-label="선택"${S.has(r.id)?' checked':''}>${r.isNew?`<button class="newb" data-newok="${r.id}" data-m="${em}" title="${r.needCls?'처음 보는 거래처라 분류를 추정했습니다 · 확인 후 누르세요':'새로 들어온 자료 · 누르면 확인 처리'}">${r.needCls?'분류 확인':'NEW'}</button>`:''}</td>${cols.map(c=>`<td data-ck="${c.k}" class="${al(c)}${c.calc?' calc':''}${c.wide?' w':''}"${m.tight&&(c.wide||c.sug)?` title="${esc(r[c.k])}"`:''}>${cellView(c,r,p,m)}</td>`).join('')}
       <td><div class="acts"><button class="act" data-editrow="${r.id}" data-m="${em}">수정</button><button class="act danger" data-delrow="${r.id}" data-m="${em}">삭제</button></div></td></tr>`).join('')}
     ${shown.length<rows.length?`<tr><td colspan="${cols.length+2}" style="text-align:center;padding:10px"><span class="muted">${nf0.format(rows.length)}건 중 앞 ${nf0.format(shown.length)}건만 표시 (합계는 전체) · 기간·필터로 좁히거나 </span><button class="btn" data-rowall="${modId}" style="padding:4px 10px;font-size:12px">모두 보기</button></td></tr>`:''}
-    </tbody>${m.footSplit?splitFoot(m,p,rows,cols):hasSum?footRow(m,cols,`합계 · ${rows.length}건`,'',c=>c.sum?footVal(c,rows,p,m):''):''}</table></div>`;
+    </tbody>${m.footSplit?splitFoot(m,p,rows,cols):hasSum&&hasCur(m)?curFoot(m,p,rows,cols):hasSum?footRow(m,cols,`합계 · ${rows.length}건`,'',c=>c.sum?footVal(c,rows,p,m):''):''}</table></div>`;
 }
+// 통화가 있는 표(외상매출·외상매입 등): 합계를 거래 통화별로 따로 (US$ 줄, MXN 줄)
+function curFoot(m,p,rows,cols){const cs=['USD','MXN'].filter(c=>rows.some(r=>(r.cur||'MXN')===c));if(!cs.length)return footRow(m,cols,'합계 · 0건','',()=>'');
+  const nat=(c,r)=>{if(c.calc){const v=+c.calc(r,p)||0;return isMoney(c)&&!c.mxn?v/rate(r.cur||'MXN'):v}return +r[c.k]||0};
+  return `<tfoot>${cs.map(cur=>{const L=rows.filter(r=>(r.cur||'MXN')===cur);return footRow(m,cols,`합계 (${cur==='USD'?'US$':'MXN'}) · ${L.length}건`,'',c=>{if(!c.sum)return '';const v=sumBy(L,r=>nat(c,r));return isMoney(c)?(c.mxn?money(v):fmtCur(v,cur)):num(v)},1)}).join('')}</tfoot>`}
 function footRow(m,cols,label,cls,fn,bare){
   const lead=m.tight?Math.max(1,cols.findIndex(c=>isNum(c))):1, tr=`<tr class="${cls}"><td colspan="${lead+1}">${label}</td>${cols.slice(lead).map(c=>`<td class="${isNum(c)?'n':''}">${fn(c)}</td>`).join('')}<td></td></tr>`;
   return bare?tr:`<tfoot>${tr}</tfoot>`;
@@ -5783,7 +5787,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261202-092536';let VER_NEW=false;
+const APP_VER='20261202-093904';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
