@@ -5722,7 +5722,7 @@ function ibRaya(aoa){const res=rayaContpaq(aoa);if(!res||!res.period||!res.rows.
   return {n,sk,P}}
 function ibAdd(mod,x){const m=MODS[mod];if(!m||!Array.isArray(DB[m.data]))return 0;const u=String(x.uuid||'').trim().toLowerCase();
   // Claude가 예전에 넣은 건을 지우는 경우 (del:1 + ibKey): 경리자료와 연결된 건은 지우지 않음
-  if(x.del&&x.ibKey){const i=DB[m.data].findIndex(r=>r.ibKey===x.ibKey);if(i<0)return 0;const r=DB[m.data][i];if((DB.cash||[]).some(c=>c.link===r.id))return 0;DB[m.data].splice(i,1);return 1}
+  if(x.del&&(x.ibKey||x.id)){const i=DB[m.data].findIndex(r=>x.ibKey?r.ibKey===x.ibKey:r.id===x.id);if(i<0)return 0;const r=DB[m.data][i];if((DB.cash||[]).some(c=>c.link===r.id))return 0;DB[m.data].splice(i,1);return 1}
   // Claude가 분류를 고쳐 보내는 경우 (upd:1): 같은 CFDI UUID 건의 분류·계정·품목만 바꿈
   // Claude가 같은 ibKey 건을 새 자료로 바꿔 보내는 경우 (예: 수입면장 Proforma → Pagado 확정본)
   if(x.upd&&!u&&x.ibKey){const r=DB[m.data].find(r=>r.ibKey===x.ibKey);if(!r)return 0;Object.keys(x).forEach(k=>{if(!['upd','ibKey','id','pay'].includes(k))r[k]=x[k]});delete r.needCls;r.isNew=1;fixRow(m,r);return 1}
@@ -5783,7 +5783,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261201-155713';let VER_NEW=false;
+const APP_VER='20261202-092510';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
