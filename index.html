@@ -778,12 +778,15 @@ const pct=v=>isFinite(v)?(v*100).toFixed(1)+'%':'–';
 const uid=()=>'r'+Math.random().toString(36).slice(2,10);
 const pad3=n=>String(n).padStart(3,'0');
 // 급여지급내역(payroll)은 양이 많아 브라우저 저장 한도(약 5MB)를 넘으므로 IndexedDB에 따로 저장. localStorage에는 payroll:[] + payIdb:1만 둠
-let PAY_OK=true,payT=null,PAY_FP=null;const payPut=v=>(PAY_FP=payFp(v),bkIDB('readwrite',st=>st.put(v,'payroll')));
+let PAY_OK=true,payT=null,PAY_FP=null,TB_OK=true,tbT=null,TB_FP=null;const tbFp=t=>t?(t.at||'')+'|'+Object.keys(t.m||{}).join():'';const payPut=v=>(PAY_FP=payFp(v),bkIDB('readwrite',st=>st.put(v,'payroll')));
 // 급여 1만 건 이상을 저장할 때마다 다시 쓰면 느려서, 내용 지문이 같으면 건너뜀
 const PAY_FK=['id','date','emp','code','dept','cdept','ptype','per','pyear','from','to','days','cur','daily','sueldo','ot','bonus','isr','imss','infon','oded','imssPat','rcv','infPat','isn','src','isNew','newChk'];
 function payFp(L){let h=2166136261>>>0;for(const r of L||[]){if(!r)continue;for(const k of PAY_FK){const v=r[k];const t=v==null?'':String(v);for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)>>>0}h^=31;h=Math.imul(h,16777619)>>>0}}return (L?L.length:0)+':'+h}
 const LS={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{let t;
-  if(k===KEY&&v&&Array.isArray(v.payroll)){if(v!==DB||PAY_OK){const pr=v.payroll;clearTimeout(payT);payT=setTimeout(()=>{if(payFp(pr)!==PAY_FP)payPut(pr)},400)}t=JSON.stringify(Object.assign({},v,{payroll:[],payIdb:1}))}else t=JSON.stringify(v);
+  if(k===KEY&&v&&(Array.isArray(v.payroll)||v.tb||v.tbIdb)){let o=v;if(Array.isArray(v.payroll)){if(v!==DB||PAY_OK){const pr=v.payroll;clearTimeout(payT);payT=setTimeout(()=>{if(payFp(pr)!==PAY_FP)payPut(pr)},400)}o=Object.assign({},o,{payroll:[],payIdb:1})}
+    // 시산표(tb)도 양이 많아 IndexedDB에 따로 저장. localStorage에는 tb:null + tbIdb:1만 둠
+    if(v.tb||v.tbIdb){if(v.tb&&(v!==DB||TB_OK)){const tb=v.tb;clearTimeout(tbT);tbT=setTimeout(()=>{const fp=tbFp(tb);if(fp!==TB_FP){TB_FP=fp;bkIDB('readwrite',st=>st.put(tb,'tb'))}},400)}o=Object.assign({},o,{tb:null,tbIdb:1})}
+    t=JSON.stringify(o)}else t=JSON.stringify(v);
   localStorage.setItem(k,t);return true}catch(e){return false}}};
 const TODAY_D=new Date();TODAY_D.setHours(0,0,0,0);
 const TODAY=ds(TODAY_D), THIS_YEAR=TODAY_D.getFullYear();
@@ -1208,9 +1211,10 @@ function migrate3(D){
 /* ---------- state ---------- */
 const KEY='ysm-sap-data-v1', UKEY='ysm-sap-ui-v1';
 let DB=null;
-DB=LS.get(KEY);if(DB&&DB.payIdb)PAY_OK=false;
+DB=LS.get(KEY);if(DB&&DB.payIdb)PAY_OK=false;if(DB&&DB.tbIdb)TB_OK=false;
 if(!DB||!DB.cash){DB=migrate(seed());LS.set(KEY,DB)}else{DB=migrate(DB);LS.set(KEY,DB)}
 syncFromAR(DB);LS.set(KEY,DB);
+if(!TB_OK)bkIDB('readonly',st=>st.get('tb')).then(v=>{if(v&&v.m&&!(DB.tb&&DB.tb.m)){DB.tb=v;TB_FP=tbFp(v)}TB_OK=true;try{if(UI.mod==='tb')renderMain()}catch(e){}});
 if(!PAY_OK)bkIDB('readonly',st=>st.get('payroll')).then(v=>{if(v===null)return;const have=new Set((v||[]).map(r=>r.id)),add=(DB.payroll||[]).filter(r=>!have.has(r.id));DB.payroll=(Array.isArray(v)?v:[]).concat(add);PAY_OK=true;if(hcSyncPay()||add.length)LS.set(KEY,DB);try{VCACHE.clear();calcReset();renderMain()}catch(e){}});
 let UI=Object.assign({cons:null,mod:'dash-all',mode:'week',cur:'MXN',open:{fin:true,rep:true,tax:true,in:true,prod:true,out:true,sales:true,gen:true},fs:{unit:'month',year:THIS_YEAR,sel:[TODAY_D.getMonth()+1]}},LS.get(UKEY)||{});
 if(!UI.fs||!Array.isArray(UI.fs.sel)||!UI.fs.sel.length)UI.fs={unit:'month',year:THIS_YEAR,sel:[TODAY_D.getMonth()+1]};
@@ -1268,7 +1272,7 @@ function syncFromAR(D){
 function save(){VCACHE.clear();calcReset();syncLinkedCash(DB);LS.set('ysm-sap-saved-at',Date.now());bkQueue();syncFromAR(DB);if(BANKS().length)DB.cash.forEach(r=>{if(!r.bank)r.bank=bankFor(r.cur)});if(LS.set(KEY,DB))savedAt=new Date();const el=$('#saved');if(el)el.textContent=savedText()}
 // 글씨·숫자 크기 (업무 화면과 팝업 전체 배율, 70% ~ 160%)
 const zmV=()=>{const v=+UI.zm;return v>=0.7&&v<=1.6?v:1};function zmApply(){document.documentElement.style.setProperty('--zm',zmV())}
-function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs})}
+function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,tb:UI.tb,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs})}
 const savedText=()=>savedAt?`저장됨 ${pad(savedAt.getHours())}:${pad(savedAt.getMinutes())}`:'이 브라우저에 자동 저장';
 
 /* ---------- domain calcs (all return MXN) ---------- */
@@ -1747,7 +1751,7 @@ const kv=(l,v,s,tone,go)=>({l,v,s,tone,go});
 /* ---------- modules ---------- */
 const GROUPS=[
   {id:'dash',name:'대쉬보드',items:['dash-all']},
-  {id:'fin',name:'재무회계',items:['bank','cf','cash','fs','fscons','ledger','hq','ap','ar','assets','loans','stock','mfg','cost','ped','arap']},
+  {id:'fin',name:'재무회계',items:['bank','cf','cash','fs','fscons','ledger','hq','ap','ar','assets','loans','stock','mfg','cost','ped','arap','tb']},
   {id:'rep',name:'보고자료',items:['repw','repfund','repm'],subs:[{id:'rep-w',name:'주간',items:['repw','repfund']},{id:'rep-m',name:'월간',items:['repm']}]},
   {id:'tax',name:'세금',items:['cit','vat','vatref']},
   {id:'in',name:'입고관리',items:['vendors','inbound']},
@@ -4337,6 +4341,102 @@ async function arapXls(){const p=axP(),A=axS(),W=A.md==='w4'?axWeeks():null;
 if(UI.ax)UI.ax.a=TODAY; // 열 때마다 오늘 기준
 Object.assign(MODS,{arap:{name:'AR/AP',desc:'외상매출(AR)·외상매입(AP)을 주간·4주·월간·최근 1/2/3개월 단위로 거래처별로 봅니다. 금액은 거래 통화. 거래처를 누르면 Factura별 내역이 열립니다',page:()=>arapPage(),toolbar:()=>axToolbar()}});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;if(t.dataset.axdate&&validD(t.value)){axS().a=t.value;saveUI();renderMain()}else if(t.dataset.axq!==undefined&&t.dataset.axq){axS().q=t.value;saveUI();renderMain()}});
+// ── 시산표 (CONTPAQ Trial Balance) ── DB.tb {at, fk:{파일:크기|수정시각}, m:{YYYY-MM:{from,to,date,rows:[[코드,계정명,기초차변,기초대변,차변,대변,기말차변,기말대변]],tot:[…6]}}}
+// 양이 많아 localStorage가 아니라 IndexedDB('tb')에 저장 (백업 파일에는 그대로 들어감). 대사 = 이달 기말 − 다음 달 기초
+const TB_MON={jan:1,ene:1,feb:2,mar:3,apr:4,abr:4,may:5,jun:6,jul:7,aug:8,ago:8,sep:9,set:9,oct:10,nov:11,dec:12,dic:12};
+const tbYm=(y,m)=>y+'-'+String(m).padStart(2,'0');
+function tbParse(wb){const out={};
+  wb.SheetNames.forEach(sn=>{const A=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:'',raw:true});let cur=null,seen=null,wait=null;
+    const nv=v=>{if(typeof v==='number')return v;const s=String(v??'').replace(/,/g,'').trim();if(!s)return null;const x=parseFloat(s);return isFinite(x)&&/^-?[\d.]+$/.test(s)?x:null};
+    A.forEach(r=>{const a=String(r[0]??'').trim(),line=r.map(v=>String(v??'')).join(' ');
+      const t=line.match(/Trial Balance from\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s*(\d{4})\s+to\s+(\d{1,2})\/([A-Za-z]{3})[a-z]*\/(\d{4})/i);
+      if(t){const fm=TB_MON[t[1].toLowerCase()],tm=TB_MON[t[5].toLowerCase()];if(!fm||!tm){cur=null;return}const ym=tbYm(t[6],tm),dt=(line.match(/Date:\s*([A-Za-z]{3}\s+\d{1,2},\s*\d{4})/)||[])[1]||'';
+        cur=out[ym]={from:tbYm(t[3],fm)+'-'+String(t[2]).padStart(2,'0'),to:ym+'-'+String(t[4]).padStart(2,'0'),date:dt,sheet:sn,rows:[],tot:null};seen=new Set();wait=null;return}
+      if(!cur)return;
+      if(wait){cur.tot[1]=nv(r[3])??0;cur.tot[5]=nv(r[7])??0;wait=null;return}
+      if(String(r[1]??'').trim()==='Totals'){cur.tot=[nv(r[2])??0,0,nv(r[4])??0,nv(r[5])??0,nv(r[6])??0,0];wait=1;return}
+      if(!/^\d-\d\d-\d+/.test(a)||seen.has(a))return;seen.add(a);
+      cur.rows.push([a,String(r[1]??'').trim(),nv(r[2]),nv(r[3]),nv(r[4]),nv(r[5]),nv(r[6]),nv(r[7])])})});
+  Object.keys(out).forEach(k=>{if(!out[k].rows.length)delete out[k]});return out}
+// 읽은 시산표를 DB.tb에 넣음 (같은 달은 새 자료로 바꿈). 반환: 넣은 달 목록
+function tbMerge(M,fk,nm){const ks=Object.keys(M||{}).sort();if(!ks.length)return [];const T=DB.tb&&DB.tb.m?DB.tb:{m:{}};T.m=Object.assign({},T.m);ks.forEach(k=>T.m[k]=M[k]);T.at=new Date().toISOString();if(nm){T.fk=Object.assign({},T.fk||{});T.fk[nm]=fk||''}DB.tb=Object.assign({},T);TBC=null;return ks}
+function tbUpload(){if(!window.XLSX){toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');return}
+  const i=document.createElement('input');i.type='file';i.accept='.xlsx,.xls';i.onchange=()=>{const f=i.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{let ks=[];
+    try{ks=tbMerge(tbParse(XLSX.read(new Uint8Array(rd.result),{type:'array'})),f.size+'|'+f.lastModified,f.name)}catch(e){}
+    if(!ks.length){toast('CONTPAQ 시산표(Trial Balance) 형식을 찾지 못했습니다');return}save();renderMain();toast(`시산표 ${ks.length}개월을 반영했습니다 (${ks[0]}${ks.length>1?' ~ '+ks[ks.length-1]:''})`)};rd.readAsArrayBuffer(f)};i.click()}
+// 계정 성격: 1·5·6·7·8 = 차변 잔액, 2·3·4 = 대변 잔액
+const tbCr=c=>/^[234]/.test(c);
+const tbIni=(r)=>tbCr(r[0])?(r[3]||0)-(r[2]||0):(r[2]||0)-(r[3]||0), tbEnd=(r)=>tbCr(r[0])?(r[7]||0)-(r[6]||0):(r[6]||0)-(r[7]||0);
+const tbNx=k=>{const y=+k.slice(0,4),m=+k.slice(5);return m===12?tbYm(y+1,1):tbYm(y,m+1)};
+const tbLv=c=>/^\d-00-0+$/.test(c)?1:/-0{5}$/.test(c)?2:3;
+let TBC=null;
+function tbS(){const T=(DB.tb&&DB.tb.m)||{},ks=Object.keys(T).sort(),ys=uniq(ks.map(k=>k.slice(0,4))).sort(),S=UI.tb=Object.assign({v:'rec',nz:1,df:0,q:''},UI.tb||{});
+  if(!ys.includes(S.y))S.y=ys[ys.length-1]||String(THIS_YEAR);if(!T[S.ym]||S.ym.slice(0,4)!==S.y)S.ym=ks.filter(k=>k.startsWith(S.y)).pop()||'';return {T,ks,ys,S,ms:ks.filter(k=>k.startsWith(S.y))}}
+// 대사표: 계정 순서는 마지막 달 기준, 그 달에 없는 계정은 처음 나온 자리 뒤에 끼움
+function tbRec(T,ms){const key=(DB.tb&&DB.tb.at)+'|'+ms.join();if(TBC&&TBC.key===key)return TBC.v;const ord=[],pos=new Map(),nm={};
+  ms.slice().reverse().forEach(ym=>{let last=-1;T[ym].rows.forEach(r=>{if(!nm[r[0]])nm[r[0]]=r[1];if(pos.has(r[0])){last=ord.indexOf(r[0]);return}ord.splice(last+1,0,r[0]);last++;pos.set(r[0],1)})});
+  const idx=ms.map(ym=>new Map(T[ym].rows.map(r=>[r[0],r])));
+  const v=ord.map(c=>{const cells=ms.map((ym,i)=>{const r=idx[i].get(c);return r?{i:tbIni(r),e:tbEnd(r)}:null});
+    const d=cells.map((x,i)=>i<ms.length-1&&tbNx(ms[i])===ms[i+1]?((x?x.e:0)-(cells[i+1]?cells[i+1].i:0)):null);return {c,n:nm[c],lv:tbLv(c),cells,d,nz:cells.some(x=>x&&(Math.abs(x.i)>0.005||Math.abs(x.e)>0.005)),df:d.some(x=>x!=null&&Math.abs(x)>0.005)}});
+  TBC={key,v};return v}
+const tbQ=(S,c,n)=>{const q=(S.q||'').trim().toLowerCase();return !q||c.toLowerCase().includes(q)||String(n||'').toLowerCase().includes(q)};
+const tbMoney=v=>v==null?'':Math.abs(v)<0.005?'<span class="muted">0.00</span>':`<span class="${v<0?'neg':''}">${nf2.format(v)}</span>`;
+function tbRecRows(T,ms,S){return tbRec(T,ms).filter(x=>(!S.nz||x.nz||x.df)&&(!S.df||x.df)&&tbQ(S,x.c,x.n))}
+function tbMonRows(T,S){const M=T[S.ym];if(!M)return [];return M.rows.filter(r=>(!S.nz||r.slice(2).some(v=>v&&Math.abs(v)>0.005))&&tbQ(S,r[0],r[1]))}
+function tbPage(){const {T,ks,S,ms}=tbS();
+  if(!ks.length)return `<div class="content"><div class="card"><header><h2>시산표</h2></header><div class="empty" style="line-height:1.7">아직 시산표가 없습니다.<br>YSM 자료함의 <b>시산표</b> 폴더에 CONTPAQ Trial Balance 엑셀을 넣으면 자료함을 연결해 둔 동안 자동으로 읽습니다.<br>또는 위의 <b>⇪ 시산표 올리기</b>로 직접 올려 주세요.</div></div></div>`;
+  const R=tbRecRows(T,ms,S),all=tbRec(T,ms),nd=all.filter(x=>x.df).length,L=ms[ms.length-1],tl=T[L].tot,bal=tl?(tl[4]-tl[5]):null,mm=k=>+k.slice(5)+'월';
+  const kp=`<section class="kpis"><div class="kpi"><span class="l">불러온 달 (${esc(S.y)})</span><span class="v" style="font-size:16px">${ms.length?mm(ms[0])+(ms.length>1?' ~ '+mm(L):''):'–'}</span><span class="s">${ms.length}개월 · 계정 ${all.length}개${(()=>{const g=[];ms.forEach((k,i)=>{let x=tbNx(k);while(i<ms.length-1&&x<ms[i+1]){g.push(mm(x));x=tbNx(x)}});return g.length?` · <b class="neg">${g.join(', ')} 없음</b>`:''})()}</span></div>
+    <div class="kpi ${nd?'bad':''}" data-tbf="df" tabindex="0" role="button" style="cursor:pointer"><span class="l">이월 차이 계정</span><span class="v" style="font-size:16px">${nd}개</span><span class="s">이달 기말 ≠ 다음 달 기초</span></div>
+    <div class="kpi ${bal!=null&&Math.abs(bal)>0.05?'warn':''}"><span class="l">${mm(L)} 기말 대차 (차변 − 대변)</span><span class="v" style="font-size:16px">${bal==null?'–':nf2.format(bal)}</span><span class="s">CONTPAQ Totals 기준</span></div>
+    <div class="kpi"><span class="l">자료 출력일</span><span class="v" style="font-size:16px">${esc(T[L].date||'–')}</span><span class="s">${DB.tb.at?'반영 '+esc(DB.tb.at.slice(0,10)):''}</span></div></section>`;
+  const st=`<style>.tbt{font-size:11.5px}.tbt td,.tbt th{padding:5px 8px;white-space:nowrap}.tbt .c0{position:sticky;left:0;z-index:2;background:var(--surface);min-width:96px}.tbt .c1{position:sticky;left:96px;z-index:2;background:var(--surface);min-width:200px;max-width:260px;overflow:hidden;text-overflow:ellipsis;box-shadow:1px 0 0 var(--line-strong)}.tbt thead th.c0,.tbt thead th.c1{z-index:4;background:var(--sunken)}.tbt thead th{background:var(--sunken)}.tbt tr.l1 td{background:var(--sunken);font-weight:700}.tbt tr.l2 td{font-weight:700}.tbt td.dd{background:rgba(214,40,40,.08);font-weight:700}.tbt th.gs,.tbt td.gs{border-left:1px solid var(--line-strong)}</style>`;
+  let tbl;
+  if(S.v==='rec'){const head1=`<tr><th class="c0" rowspan="2">계정코드</th><th class="c1" rowspan="2">계정명</th>${ms.map((k,i)=>`<th class="gs" colspan="${i<ms.length-1?3:2}" style="text-align:center">${mm(k)}</th>`).join('')}</tr>`,
+      head2=`<tr>${ms.map((k,i)=>`<th class="n gs">기초</th><th class="n">기말</th>${i<ms.length-1?`<th class="n" title="${tbNx(k)===ms[i+1]?mm(k)+' 기말 − '+mm(ms[i+1])+' 기초':mm(tbNx(k))+' 시산표가 없어 비교하지 않음'}">차이</th>`:''}`).join('')}</tr>`;
+    const body=R.slice(0,1500).map(x=>`<tr class="l${x.lv}"><td class="c0">${esc(x.c)}</td><td class="c1" title="${esc(x.n)}">${esc(x.n)}</td>${x.cells.map((c,i)=>`<td class="n gs">${c?tbMoney(c.i):'<span class="muted">–</span>'}</td><td class="n">${c?tbMoney(c.e):'<span class="muted">–</span>'}</td>${i<ms.length-1?`<td class="n${x.d[i]!=null&&Math.abs(x.d[i])>0.005?' dd':''}">${x.d[i]==null?'<span class="muted">–</span>':tbMoney(x.d[i])}</td>`:''}`).join('')}</tr>`).join('');
+    tbl=`<div class="card"><header><h2>시산표 대사 · ${esc(S.y)}년</h2><span class="meta">${R.length}개 계정 · 금액 MXN (차변 성격 계정은 차변 잔액, 부채·자본·수익은 대변 잔액)</span></header>${R.length?`<div class="tw frz"><table class="tbt"><thead>${head1}${head2}</thead><tbody>${body}</tbody></table></div>${R.length>1500?'<div class="body muted">앞 1,500개 계정만 표시합니다. 검색으로 좁히거나 엑셀로 내려받으세요.</div>':''}`:'<div class="empty">조건에 맞는 계정이 없습니다.</div>'}</div>`}
+  else{const M=T[S.ym],rows=tbMonRows(T,S),t=M.tot;
+    const body=rows.map(r=>`<tr class="l${tbLv(r[0])}"><td class="c0">${esc(r[0])}</td><td class="c1" title="${esc(r[1])}">${esc(r[1])}</td>${r.slice(2).map((v,i)=>`<td class="n${i%2===0?' gs':''}">${v==null?'':tbMoney(v)}</td>`).join('')}</tr>`).join('');
+    tbl=`<div class="card"><header><h2>Trial Balance · ${esc(M.from)} ~ ${esc(M.to)}</h2><span class="meta">${rows.length}개 계정 · 금액 MXN · CONTPAQ 출력 ${esc(M.date||'')}</span></header>${rows.length?`<div class="tw frz"><table class="tbt"><thead><tr><th class="c0" rowspan="2">Account</th><th class="c1" rowspan="2">Name</th><th class="gs" colspan="2" style="text-align:center">Initial Balances</th><th class="gs" colspan="2" style="text-align:center">Movements</th><th class="gs" colspan="2" style="text-align:center">Current Balances</th></tr><tr><th class="n gs">Debit</th><th class="n">Credit</th><th class="n gs">Debits</th><th class="n">Credits</th><th class="n gs">Debit</th><th class="n">Credit</th></tr></thead><tbody>${body}</tbody>${t?`<tfoot><tr class="l1"><td class="c0"></td><td class="c1"><b>Totals</b></td>${t.map((v,i)=>`<td class="n${i%2===0?' gs':''}"><b>${nf2.format(v)}</b></td>`).join('')}</tr></tfoot>`:''}</table></div>`:'<div class="empty">조건에 맞는 계정이 없습니다.</div>'}</div>`}
+  return `<div class="content">${st}${kp}${tbl}<div class="body" style="font-size:12px;color:var(--faint);padding:0 4px 16px">CONTPAQ 시산표(Trial Balance)를 그대로 보여 줍니다. 대사는 각 달 기말 잔액과 다음 달 기초 잔액을 비교해 차이가 있는 계정을 빨갛게 표시합니다. 같은 달 시산표를 다시 넣으면 새 자료로 바꿉니다.</div></div>`}
+function tbToolbar(){const {ks,ys,S,ms}=tbS(),ch=(k,l,t)=>`<button class="chip ${S[k]?'on':''}" data-tbf="${k}" aria-pressed="${!!S[k]}" title="${t}">${S[k]?'✓ ':''}${l}</button>`;
+  return `<div class="seg" role="group" aria-label="보기"><button data-tbv="rec" class="${S.v==='rec'?'on':''}">대사 (월별 비교)</button><button data-tbv="mon" class="${S.v==='mon'?'on':''}">월별 시산표</button></div>
+    ${ys.length>1?`<select data-tby="1" aria-label="연도" style="width:90px;flex:none">${ys.map(y=>`<option${y===S.y?' selected':''}>${y}</option>`).join('')}</select>`:''}
+    ${S.v==='mon'&&ms.length?`<div class="chips" role="group" aria-label="월">${ms.map(k=>`<button class="chip ${k===S.ym?'on':''}" data-tbym="${k}">${+k.slice(5)}월</button>`).join('')}</div>`:''}
+    <input type="search" data-tbq="1" value="${esc(S.q||'')}" placeholder="계정코드·계정명 검색" aria-label="계정 검색" style="width:170px;flex:none">
+    <div class="chips">${ch('nz','잔액 0 계정 숨김','기초·기말·발생이 모두 0인 계정을 숨깁니다')}${S.v==='rec'?ch('df','차이 있는 계정만','이달 기말과 다음 달 기초가 다른 계정만'):''}</div>
+    <button class="btn" data-tbup="1" style="margin-left:auto;flex:none" title="CONTPAQ Trial Balance 엑셀을 올립니다 (여러 달·여러 시트 가능)">⇪ 시산표 올리기</button>
+    ${ks.length?`<button class="btn" data-tbxls="1" style="flex:none" title="지금 조건의 대사표와 월별 시산표를 엑셀로 내려받습니다">⇩ 엑셀 출력</button>`:''}`}
+// 엑셀 출력: 대사 시트(첨부 양식과 같은 배치: 월마다 기초·기말·차이) + 월별 시트(01, 02 …, CONTPAQ 배치). 맑은 고딕 9
+async function tbXls(){const {T,S,ms}=tbS();if(!ms.length){toast('내보낼 자료가 없습니다');return}
+  const L=await xlsStyleLib()||window.XLSX;if(!L){toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');return}
+  const F={name:'맑은 고딕',sz:9},bd={style:'thin',color:{rgb:'D0D5DD'}},B={top:bd,bottom:bd,left:bd,right:bd},NF='#,##0.00_ ;[Red]\\-#,##0.00\\ ',rd=v=>v==null?'':Math.round(v*100)/100;
+  const style=(ws,h0,h1,lv,foot)=>{const rg=L.utils.decode_range(ws['!ref']);for(let R=rg.s.r;R<=rg.e.r;R++)for(let C=rg.s.c;C<=rg.e.c;C++){const a=L.utils.encode_cell({r:R,c:C});
+      if(R<h0){if(ws[a])ws[a].s={font:Object.assign({},F,R===0?{bold:true,sz:11}:{})};continue}const c=ws[a]||(ws[a]={t:'s',v:''}),hd=R<=h1,l=lv[R-h1-1],ft=foot&&R===rg.e.r;
+      c.s={font:Object.assign({},F,hd||l<3||ft?{bold:true}:{}),border:B,alignment:{vertical:'center',horizontal:hd?'center':c.t==='n'?'right':'left'}};
+      if(hd)c.s.fill={fgColor:{rgb:'EEF1F5'}};else if(l===1||ft)c.s.fill={fgColor:{rgb:'F2F4F7'}};if(c.t==='n')c.z=NF}};
+  const wb=L.utils.book_new(),R=tbRecRows(T,ms,S),mm=k=>+k.slice(5)+'월';
+  {const top=[[`시산표 대사 · ${S.y}년`],[`YSM Autoparts S de RL de CV · 금액 MXN · 차이 = 이달 기말 − 다음 달 기초 · 출력일 ${TODAY}`],[]];
+    const h1=['계정코드','계정명'],h2=['',''],mg=[{s:{r:3,c:0},e:{r:4,c:0}},{s:{r:3,c:1},e:{r:4,c:1}}];let col=2;
+    ms.forEach((k,i)=>{const w=i<ms.length-1?3:2;h1.push(mm(k),...Array(w-1).fill(''));h2.push('기초','기말',...(w===3?['차이']:[]));mg.push({s:{r:3,c:col},e:{r:3,c:col+w-1}});col+=w});
+    const D=R.map(x=>[x.c,x.n,...x.cells.flatMap((c,i)=>[c?rd(c.i):'',c?rd(c.e):'',...(i<ms.length-1?[rd(x.d[i])]:[])])]);
+    const ws=L.utils.aoa_to_sheet(top.concat([h1,h2],D));style(ws,3,4,R.map(x=>x.lv));ws['!merges']=mg;ws['!cols']=[{wch:12},{wch:34},...Array(col-2).fill({wch:14})];ws['!freeze']={xSplit:2,ySplit:5};
+    L.utils.book_append_sheet(wb,ws,'대사')}
+  ms.forEach(k=>{const M=T[k],rows=tbMonRows(T,Object.assign({},S,{ym:k})),t=M.tot;
+    const top=[['CONTPAQ i','','','YSM Autoparts S de RL de CV'],[`Trial Balance from ${M.from} to ${M.to}`,'','','','','','',M.date?'Date: '+M.date:''],[]];
+    const H=[['Account','Name','Initial Balances','','Movements','','Current Balances',''],['','','Debit','Credit','Debits','Credits','Debit','Credit']];
+    const D=rows.map(r=>[r[0],r[1],...r.slice(2).map(rd)]),ft=t?[['','Totals',...t.map(rd)]]:[];
+    const ws=L.utils.aoa_to_sheet(top.concat(H,D,ft));style(ws,3,4,rows.map(r=>tbLv(r[0])),!!t);
+    ws['!merges']=[{s:{r:3,c:0},e:{r:4,c:0}},{s:{r:3,c:1},e:{r:4,c:1}},{s:{r:3,c:2},e:{r:3,c:3}},{s:{r:3,c:4},e:{r:3,c:5}},{s:{r:3,c:6},e:{r:3,c:7}}];ws['!cols']=[{wch:12},{wch:36},...Array(6).fill({wch:15})];ws['!freeze']={xSplit:2,ySplit:5};
+    L.utils.book_append_sheet(wb,ws,k.slice(5))});
+  const q=(S.q||'').trim();L.writeFile(wb,`시산표_${S.y}_${ms[0].slice(5)}-${ms[ms.length-1].slice(5)}${q?'_'+q.replace(/[\\/:*?"<>|]/g,'').slice(0,30):''}.xlsx`);
+  if(L===window.XLSX&&!window.XLSXS)toast('글꼴 설정 없이 내려받았습니다 (서식 기능을 불러오지 못함)')}
+Object.assign(MODS,{tb:{name:'시산표',desc:'CONTPAQ 시산표(Trial Balance)를 월별로 보고, 이달 기말과 다음 달 기초 잔액을 계정별로 대사합니다. YSM 자료함의 시산표 폴더 엑셀을 자동으로 읽습니다',page:()=>tbPage(),toolbar:()=>tbToolbar()}});
+document.addEventListener('click',e=>{const t=e.target;if(!t.closest)return;const b=t.closest('[data-tbv],[data-tbym],[data-tbf],[data-tbup],[data-tbxls]');if(!b)return;const d=b.dataset,{S}=tbS();
+  if(d.tbup){tbUpload();return}if(d.tbxls){tbXls();return}
+  if(d.tbv)S.v=d.tbv;if(d.tbym){S.ym=d.tbym;S.v='mon'}if(d.tbf){S[d.tbf]=S[d.tbf]?0:1;if(d.tbf==='df'&&S.df)S.v='rec'}saveUI();renderMain()});
+document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;if(t.dataset.tby){tbS().S.y=t.value;saveUI();renderMain()}else if(t.dataset.tbq){tbS().S.q=t.value;saveUI();renderMain()}});
 if(MODS[UI.mod]&&MODS[UI.mod].tab)UI.dtab=MODS[UI.mod].tab;
 if(!MODS[UI.mod]||MODS[UI.mod].hidden)UI.mod='dash-all';
 
@@ -5798,6 +5898,10 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
   // 자료함 바로 아래와 하위 폴더(외상매입·외상매출·급여 …)까지 읽음. 각 폴더의 "반영완료"는 건너뜀
   const walk=async(dir,path,depth)=>{let done=null;const ents=[];for await(const ne of dir.entries())ents.push(ne);ents.sort((a,b)=>(/\.json$/i.test(b[0])?1:0)-(/\.json$/i.test(a[0])?1:0));for(const [nm,e] of ents){
       if(e.kind==='directory'){if(nm!=='반영완료'&&depth<2)await walk(e,path+nm+'/',depth+1);continue}
+      // 시산표 폴더: CONTPAQ Trial Balance 엑셀. 파일은 옮기지 않고, 크기·수정 시각이 바뀌었을 때만 다시 읽음
+      if(/\.xlsx?$/i.test(nm)&&/^시산표\//.test(path)&&window.XLSX&&!/^~\$/.test(nm)){const fl=await e.getFile(),fk=fl.size+'|'+fl.lastModified,key=path+nm;IB.nx=IB.nx||new Set();if(!TB_OK||IB.nx.has(key+'|'+fk)||((DB.tb||{}).fk||{})[key]===fk)continue;
+        let ks=[];try{ks=tbMerge(tbParse(XLSX.read(new Uint8Array(await fl.arrayBuffer()),{type:'array'})),fk,key)}catch(_){}IB.nx.add(key+'|'+fk);if(!ks.length)continue;
+        files++;n+=ks.length;by.tb=(by.tb||0)+ks.length;(DB.inboxLog=DB.inboxLog||[]).unshift({file:key,at:new Date().toISOString(),n:ks.length});DB.inboxLog=DB.inboxLog.slice(0,50);continue}
       if(/\.xlsx?$/i.test(nm)&&/^급여\//.test(path)&&window.XLSX&&!/^~\$/.test(nm)){let o=null,buf=null;const fl=await e.getFile(),fk=path+nm+'|'+fl.size+'|'+fl.lastModified;IB.nx=IB.nx||new Set();if(IB.nx.has(fk))continue;try{buf=await fl.arrayBuffer();const wb=XLSX.read(new Uint8Array(buf),{type:'array'});o=ibRaya(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:true}))}catch(_){}
         if(!o){IB.nx.add(fk);continue}if(o.cum){IB.nx.add(fk);(IB.cum=IB.cum||[]).push(nm);continue}files++;n+=o.n;if(o.n)by.payroll=(by.payroll||0)+o.n;(DB.inboxLog=DB.inboxLog||[]).unshift({file:path+nm,at:new Date().toISOString(),n:o.n});DB.inboxLog=DB.inboxLog.slice(0,50);
         try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(buf);await t.close();await dir.removeEntry(nm)}catch(_){}continue}
@@ -5840,7 +5944,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261203-105455';let VER_NEW=false;
+const APP_VER='20261203-125436';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
