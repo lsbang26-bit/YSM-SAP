@@ -1222,9 +1222,23 @@ let savedAt=null, flashId=null, resetAsk=false;
 // 외상매출 → 고객사 등록·출고현황 자동 반영 (엑셀로 올린 품번/수량 있는 줄만; 샘플 외상매출은 제외)
 // 출고 줄은 arId로 연결: 외상매출을 고치면 같이 고쳐지고, 지우면 같이 지워짐
 // 외상매입·외상매출에 연결된 경리자료 전표의 적요(품목)·거래처를 원래 건에 맞춤 (어떤 화면에서 고쳐도 저장할 때 반영)
-function syncLinkedCash(D){const M={ap:new Map((D.ap||[]).map(r=>[r.id,r])),ar:new Map((D.ar||[]).map(r=>[r.id,r]))},re=/^(.*) 대금 (지급|수금) \(외상(매입|매출) 연계(.*)\)$/s;
+// 이중 계상 방지: 경리자료에 비용으로 직접 입력한 출금이 같은 거래처·같은 금액(±0.01)의 미지급 외상매입 Factura와 겹치면
+// 그 Factura의 지급으로 연결함 (계정 → 외상매입금 지급, Factura 지급 완료). 운영 시작일 이후 출금만, Factura 날짜 기준 60일 전 ~ 120일 뒤. 원래 값은 preAuto에 남김, noAuto면 건너뜀
+function autoLinkAp(D){const op=(D.settings&&D.settings.opStart)||'2026-11-01',EXP=new Set(['제조비용','판관비용','영업외비용','자산매입']),SKIP=['외상매입금 지급','미지급금 지급','급여','본사관리비 지급'];
+  const tk=s=>normName(s).replace(/\b(s a|sa|de|cv|c v|s de r l|rl|sapi|mexico|inc|ltd|co|corp)\b/g,' ').trim().split(/\s+/).filter(Boolean);
+  const same=(x,y)=>{const a=tk(x),b=tk(y);if(!a.length||!b.length)return false;const n=Math.min(a.length,b.length);if(a.slice(0,n).join(' ')===b.slice(0,n).join(' ')&&(n>=2||a.length===b.length))return true;return a.length>=2&&b.length>=2&&a[0]===b[0]&&a[1]===b[1]};
+  const linked=new Set((D.cash||[]).filter(c=>c.link&&c.linkMod==='ap').map(c=>c.link));let n=0;
+  (D.cash||[]).forEach(c=>{if(c.link||c.noAuto||c.type!=='출금'||!EXP.has(c.cat)||!validD(c.date)||c.date<op||SKIP.includes(c.account))return;const A=+c.amount||0;if(!(A>0)||!c.party)return;
+    let best=null,bd=1e9;(D.ap||[]).forEach(a=>{if(linked.has(a.id)||isAdv(a)||(a.cur||'MXN')!==(c.cur||'MXN')||Math.abs((+a.amount||0)-A)>0.011||(+a.paid||0)>0.005||(Array.isArray(a.preSettle)&&a.preSettle.length)||!validD(a.date))return;
+      const dd=diffD(a.date,c.date);if(dd<-60||dd>120||!same(a.vendor,c.party))return;if(Math.abs(dd)<bd){bd=Math.abs(dd);best=a}});
+    if(!best)return;linked.add(best.id);
+    c.preAuto={cat:c.cat,account:c.account,memo:c.memo||'',factura:c.factura||'',uuid:c.uuid||''};
+    Object.assign(c,{cat:best.cat||c.cat,account:'외상매입금 지급',link:best.id,linkMod:'ap',memo:`${best.item||''} 대금 지급 (외상매입 연계)`,factura:best.factura||c.factura,uuid:best.uuid||c.uuid||'',autoLink:1});
+    best.paid=+best.amount||0;n++});
+  if(n)D._autoLinkN=(D._autoLinkN||0)+n;return n}
+function syncLinkedCash(D){let nA=0;try{nA=autoLinkAp(D)}catch(_){}const M={ap:new Map((D.ap||[]).map(r=>[r.id,r])),ar:new Map((D.ar||[]).map(r=>[r.id,r]))},re=/^(.*) 대금 (지급|수금) \(외상(매입|매출) 연계(.*)\)$/s;
   (D.cash||[]).forEach(c=>{const doc=c.link&&M[c.linkMod]&&M[c.linkMod].get(c.link);if(!doc)return;const it=String(doc.item||''),m=String(c.memo||'').match(re);
-    if(m&&m[1]!==it&&it)c.memo=`${it} 대금 ${m[2]} (외상${m[3]} 연계${m[4]})`;const pty=c.linkMod==='ar'?doc.customer:doc.vendor;if(pty&&c.party!==pty&&(!c.party||normName(c.party)!==normName(pty)))c.party=pty})}
+    if(m&&m[1]!==it&&it)c.memo=`${it} 대금 ${m[2]} (외상${m[3]} 연계${m[4]})`;const pty=c.linkMod==='ar'?doc.customer:doc.vendor;if(pty&&c.party!==pty&&(!c.party||normName(c.party)!==normName(pty)))c.party=pty});return nA}
 function syncFromAR(D){
   if(!D||!D.ar||!D.outbound||!D.customers)return {c:0,o:0,u:0,d:0};
   const res={c:0,o:0,u:0,d:0}, nk=x=>String(x||'').trim().toLowerCase();
@@ -5826,7 +5840,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261202-123430';let VER_NEW=false;
+const APP_VER='20261203-105455';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -5872,7 +5886,7 @@ function bankHas(name,cur){const n=String(name),num=(n.match(/\b\d{4}\b/)||[])[0
   if(B.includes(n.toLowerCase()))return true;if(num&&B.some(bn=>bn.includes(num)))return true;return B.some(bn=>bn.includes(w)&&!/\b\d{4}\b/.test(bn))}
 function bankAddMissing(list){const S=SET();if(!S.banks)S.banks=[];const add=[];list.forEach(([name,cur])=>{if(!bankHas(name,cur)){S.banks.push({name,cur,open:0,since:OP_START()});add.push(name)}});return add}
 function bankFix2031(D){if(D.bank2031)return 0;D.bank2031=1;bankAddMissing([['Banco Base US$ - 2031','USD']]);return 1}
-function renderMain(){zmApply();calcReset();if(!LSYNC){LSYNC=1;try{syncLinkedCash(DB)}catch(_){}try{if(dropSampleEnt(DB))save()}catch(_){}try{if(bankFix2031(DB))save()}catch(_){}}
+function renderMain(){zmApply();calcReset();if(!LSYNC){LSYNC=1;try{const nA=syncLinkedCash(DB);if(nA){save();setTimeout(()=>toast(`경리자료에 직접 입력한 출금 ${nA}건이 같은 금액의 외상매입 Factura와 겹쳐 그 Factura 지급으로 연결했습니다 (비용 이중 계상 방지)`,{label:'경리자료 보기',fn:()=>go('cash')}),600)}}catch(_){}try{if(dropSampleEnt(DB))save()}catch(_){}try{if(bankFix2031(DB))save()}catch(_){}}
   const openD=[...document.querySelectorAll('details.mgmt[open]')].map(d=>d.querySelector('summary').textContent);
   const id=UI.mod, m=MODS[id];
   if(m.singleMonth&&UI.fm.sel.length>1)UI.fm.sel=[Math.max(...UI.fm.sel)];
