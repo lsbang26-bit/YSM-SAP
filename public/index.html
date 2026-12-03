@@ -1272,7 +1272,7 @@ function syncFromAR(D){
 function save(){VCACHE.clear();calcReset();syncLinkedCash(DB);LS.set('ysm-sap-saved-at',Date.now());bkQueue();syncFromAR(DB);if(BANKS().length)DB.cash.forEach(r=>{if(!r.bank)r.bank=bankFor(r.cur)});if(LS.set(KEY,DB))savedAt=new Date();const el=$('#saved');if(el)el.textContent=savedText()}
 // 글씨·숫자 크기 (업무 화면과 팝업 전체 배율, 70% ~ 160%)
 const zmV=()=>{const v=+UI.zm;return v>=0.7&&v<=1.6?v:1};function zmApply(){document.documentElement.style.setProperty('--zm',zmV())}
-function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,tb:UI.tb,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs})}
+function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,tb:UI.tb,srt:UI.srt,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs})}
 const savedText=()=>savedAt?`저장됨 ${pad(savedAt.getHours())}:${pad(savedAt.getMinutes())}`:'이 브라우저에 자동 저장';
 
 /* ---------- domain calcs (all return MXN) ---------- */
@@ -2082,7 +2082,11 @@ function groupSummary(title,rows,key,metrics,subKey){
 }
 
 function rowsFor(m,p){const all=DB[m.data]||[];return m.dated?all.filter(r=>inP(r,p)):all.slice()}
-function sortRows(m,rows){return m.dated||m.sortDate?rows.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0):rows}
+// 상세 내역 정렬: 필터 줄에서 고른 칸(UI.srt[화면].k)으로 오름·내림차순. 고르지 않으면 날짜 최신순
+function sortRows(m,rows,id){const S=id&&UI.srt&&UI.srt[id],c=S&&S.k&&m.cols.find(x=>x.k===S.k);
+  if(c){const p=curPeriod(),num=isNum(c)||c.t==='date'?c.t!=='date':false,val=r=>{const v=c.calc?c.calc(r,p):r[c.k];return num?(+v||0):String(v??'')},d=S.d==='asc'?1:-1;
+    return rows.map(r=>[val(r),r]).sort((a,b)=>(num?a[0]-b[0]:a[0].localeCompare(b[0],'ko',{numeric:true}))*d||(a[1].date<b[1].date?1:a[1].date>b[1].date?-1:0)).map(x=>x[1])}
+  return m.dated||m.sortDate?rows.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0):rows}
 function matchQ(r){if(!UI.q)return true;const q=UI.q.toLowerCase();return Object.values(r).some(v=>String(v).toLowerCase().includes(q))}
 const isNum=c=>['money','money2','num'].includes(c.t)||c.n;
 const isMoney=c=>c.t==='money'||c.t==='money2';
@@ -2142,7 +2146,8 @@ function filterBar(m,p,id){
     if(FPARTY.includes(k))return `<input type="search" class="fsel ftext fparty${f[k]?' on':''}" list="fl-${id}-${k}" data-fltin="${id}:${k}" value="${esc(f[k]||'')}" placeholder="${esc(l)} 전체 (검색)" aria-label="${esc(l)}" autocomplete="off"><datalist id="fl-${id}-${k}">${o.sort((a,b)=>a.localeCompare(b)).map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`;
     if(f[k]&&!o.includes(f[k]))o.unshift(f[k]);
     return `<select class="fsel${f[k]?' on':''}" data-flt="${id}:${k}" aria-label="${esc(l)}"><option value="">${esc(l)} 전체</option>${o.map(v=>`<option${v===f[k]?' selected':''}>${esc(v)}</option>`).join('')}</select>`}).join('')}
-    ${on||m.filters.some(x=>x[2])?`<button class="btn" data-fclear="${id}">필터 해제</button>`:''}</div>`;
+    ${on||m.filters.some(x=>x[2])?`<button class="btn" data-fclear="${id}">필터 해제</button>`:''}
+    ${(()=>{const S=(UI.srt||{})[id]||{},cs=m.cols.filter(c=>!c.rowCur&&!c.noTable&&c.l);return `<span class="fsort" style="display:inline-flex;gap:4px;align-items:center"><select class="fsel${S.k?' on':''}" data-srtk="${id}" aria-label="정렬 기준"><option value="">정렬: 기본 (날짜 최신순)</option>${cs.map(c=>`<option value="${esc(c.k)}"${c.k===S.k?' selected':''}>정렬: ${esc(c.l)}</option>`).join('')}</select>${S.k?`<button class="btn" data-srtd="${id}" title="누르면 순서를 바꿉니다">${S.d==='asc'?'↑ 오름차순':'↓ 내림차순'}</button>`:''}</span>`})()}</div>`;
 }
 function bucketPeriods(p){
   const out=[], d0=pd(p.start), d1=pd(p.end);
@@ -2170,7 +2175,7 @@ function chartsHTML(m,p,id){
 }
 const TBL_CAP=300;
 function tableHTML(m,p,modId){
-  const rows=sortRows(m,viewRows(m,p,modId)), cols=m.cols.filter(c=>!c.rowCur&&!c.noTable), em=m.editAs||modId;
+  const rows=sortRows(m,viewRows(m,p,modId),modId), cols=m.cols.filter(c=>!c.rowCur&&!c.noTable), em=m.editAs||modId;
   // 줄이 아주 많으면(급여 등) 한 번에 다 그리면 화면이 멈춰서 앞쪽 TBL_CAP줄만 그림. 합계는 전체 기준
   const cap=(UI.rowAll||{})[modId]?rows.length:TBL_CAP,shown=rows.length>cap?rows.slice(0,cap):rows;
   if(!rows.length)return `<div class="empty">${m.filters&&fltOn(m,modId).length?'필터에 맞는 자료가 없습니다.':!m.filters&&UI.q?'검색 결과가 없습니다.':'이 기간에 등록된 자료가 없습니다. 등록 양식이나 엑셀 일괄 등록으로 입력하세요.'}</div>`;
@@ -4043,7 +4048,7 @@ function repPage(md){
 function xlsStyleLib(){if(window.XLSXS)return Promise.resolve(window.XLSXS);const old=window.XLSX;
   return new Promise(ok=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
     s.onload=()=>{window.XLSXS=window.XLSX;if(old)window.XLSX=old;ok(window.XLSXS)};s.onerror=()=>{if(old)window.XLSX=old;ok(null)};document.head.appendChild(s)})}
-async function tblXls(modId){const m=MODS[modId];if(!m)return;const p=curPeriod(),rows=sortRows(m,viewRows(m,p,modId));
+async function tblXls(modId){const m=MODS[modId];if(!m)return;const p=curPeriod(),rows=sortRows(m,viewRows(m,p,modId),modId);
   if(!rows.length){toast('내보낼 자료가 없습니다');return}
   const L=await xlsStyleLib()||window.XLSX;if(!L){toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');return}
   const cols=m.cols.filter(c=>!c.rowCur&&!c.noTable),cur=hasCur(m)&&!cols.some(c=>c.cls==='cur'),es=rows.some(r=>r.itemEs);
@@ -5944,7 +5949,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261203-125436';let VER_NEW=false;
+const APP_VER='20261203-160627';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6126,6 +6131,7 @@ document.addEventListener('click',e=>{
   if(d.genpay){const n=genPayroll(curPeriod());if(n)save();renderMain();toast(n?`주급 ${n}건을 만들었습니다`:'새로 만들 지급 건이 없습니다. 이미 만들었거나 기간 안에 토요일이 없습니다');return}
   if(d.delrow){modal={type:'del',mod:d.m,id:d.delrow};renderModal();return}
   if(d.dtab){UI.dtab=d.dtab;saveUI();renderMain();return}
+  if(d.srtd){UI.srt=UI.srt||{};const S=UI.srt[d.srtd]||{};S.d=S.d==='asc'?'desc':'asc';UI.srt[d.srtd]=S;saveUI();renderMain();return}
   if(d.fclear){UI.flt=UI.flt||{};UI.flt[d.fclear]={};saveUI();renderMain();return}
   if(d.fset){const [id,k,v]=d.fset.split('|');UI.flt=UI.flt||{};const f=UI.flt[id]=UI.flt[id]||{};f[k]=f[k]===v?'':v;saveUI();renderMain();return}
   if(d.go){go(d.go);return}
@@ -6258,6 +6264,7 @@ document.addEventListener('change',e=>{
     return;
   }
   if(t.dataset&&t.dataset.pf){UI.pf[t.dataset.pf]=t.value;saveUI();renderMain();return}
+  if(t.dataset&&t.dataset.srtk!==undefined&&t.dataset.srtk){const id=t.dataset.srtk;UI.srt=UI.srt||{};UI.srt[id]={k:t.value,d:(UI.srt[id]||{}).d||'asc'};saveUI();renderMain();return}
   if(t.dataset&&t.dataset.flt){const [id,k]=t.dataset.flt.split(':');UI.flt=UI.flt||{};(UI.flt[id]=UI.flt[id]||{})[k]=t.value;saveUI();renderMain();return}
   // picking an employee on a payroll form fills department and daily wage
   if(t.dataset&&t.dataset.fk==='emp'&&t.form&&(t.form.dataset.reg||t.form.dataset.edit)==='payroll'){
