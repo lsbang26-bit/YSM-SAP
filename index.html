@@ -2229,7 +2229,7 @@ function syncSel(){
 }
 function tableCard(m,p,modId,title){
   const note=hasCur(m)?`<span class="meta">· US$ 금액은 환율로 환산해 합계</span>`:'';
-  if(m.filters)return `<div class="card"><header class="fhead"><h2>${esc(title||'상세 내역')}</h2>${filterBar(m,p,modId)}${(()=>{const all=rowsFor(m,p).length,vis=viewRows(m,p,modId).length;return all>vis?`<span class="meta" style="color:var(--warn)">필터로 숨긴 ${all-vis}건</span>`:''})()}${m===MODS.ar?'<button class="btn" data-armatch="1" title="입금액으로 어떤 Factura 인지 찾기">입금 매칭</button>':''}${m===MODS.ap?`<button class="btn" data-tblxls="${modId}" title="지금 필터에 걸린 자료를 엑셀로 내려받기">⇩ 엑셀 출력</button>`:''}${m===MODS.ap||m===MODS.ar||m===MODS.cash?`<div class="selwrap">${selBtn(modId)}<div class="selsum" data-selsum="${modId}" aria-live="polite"></div></div>`:selBtn(modId)}</header>
+  if(m.filters)return `<div class="card"><header class="fhead"><h2>${esc(title||'상세 내역')}</h2>${filterBar(m,p,modId)}${(()=>{const all=rowsFor(m,p).length,vis=viewRows(m,p,modId).length;return all>vis?`<span class="meta" style="color:var(--warn)">필터로 숨긴 ${all-vis}건</span>`:''})()}${m===MODS.ar?'<button class="btn" data-armatch="1" title="입금액으로 어떤 Factura 인지 찾기">입금 매칭</button>':''}<button class="btn" data-tblxls="${modId}" title="지금 필터에 걸린 자료를 엑셀로 내려받기">⇩ 엑셀 출력</button>${m===MODS.ap||m===MODS.ar||m===MODS.cash?`<div class="selwrap">${selBtn(modId)}<div class="selsum" data-selsum="${modId}" aria-live="polite"></div></div>`:selBtn(modId)}</header>
     ${m.fsum?`<div id="fsum-${modId}">${fsumHTML(m,p,modId)}</div>`:''}
     <div id="tbl-${modId}">${tableHTML(m,p,modId)}</div></div>`;
   return `<div class="card"><header><h2>${esc(title||'상세 내역')}</h2>${m.monthNav?`<span class="monthbadge">${esc(p.label)}</span>`:`<span class="meta">${m.dated?esc(p.label):'전체 등록 자료'}</span>`}${note}
@@ -5959,7 +5959,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261204-074600';let VER_NEW=false;
+const APP_VER='20261204-075621';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
