@@ -410,11 +410,14 @@ body.cover-on{overflow:hidden}
 .mm-kb.ok{color:#3EE6A4}
 .mm-ans .ai-say{margin:0;font-size:14px;line-height:1.65;color:#EAF3FF;word-break:keep-all}
 .mm-ans p.ai-say{padding:10px 12px;border-radius:10px;background:rgba(63,200,255,.08);border:1px solid rgba(63,200,255,.2)}
-.mm-ans .ai-key{display:flex;gap:6px;align-items:center}
+.mm-ans .ai-key{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .mm-ans .ai-key input{flex:1;min-width:0;height:34px;border-radius:9px;border:1px solid rgba(120,190,255,.4);background:rgba(0,0,0,.25);color:#fff;padding:0 10px;font-family:inherit;font-size:12.5px;outline:0}
 .mm-ans .ai-key input:focus{border-color:#FFD23F}
 .mm-ans .mic-help a{color:#9EDCFF}
 .mm-full.ghost{background:none;border-color:rgba(120,190,255,.4);color:#BFD9FF}
+.mm-ans .ai-h{margin:10px 0 2px;font-size:12.5px;color:#FFD23F;font-weight:700}
+.mm-ans .ai-tg{display:flex;align-items:center;gap:4px;font-size:12.5px;color:#DCE8FF;white-space:nowrap}
+.mm-ans .ai-key select{height:34px;border-radius:9px;border:1px solid rgba(120,190,255,.4);background:#0B1A3A;color:#fff;padding:0 6px;font-family:inherit;font-size:12.5px;max-width:170px}
 .mm-ans .ai-st{margin:0;font-size:12px;color:#9BF0CF}
 .mm-kb.on,.mm-kb:hover{background:rgba(255,210,63,.2);color:#FFE07A}
 .mm-svg{transition:transform .45s ease}
@@ -5513,9 +5516,40 @@ let CMD_PIN=false;
    Each conversation sends a compact data snapshot as context; Claude can call show_data / open_screen. */
 const AI={key:'',hist:[],snap:'',busy:false,model:'claude-opus-5-5'};
 try{AI.key=localStorage.getItem('ysm-ai-key')||''}catch(e){}
-const aiOn=()=>!!AI.key;
+/* 로컬 LLM (Ollama, 이 PC에서 실행): 켜져 있으면 먼저 쓰고, 꺼져 있거나 응답이 없으면 Claude 키 → 기존 명령 검색 순으로 넘어간다.
+   데이터는 PC 밖으로 나가지 않는다. 설정은 이 브라우저에만 저장('ysm-ai-local'). */
+AI.loc={on:false,url:'http://localhost:11434',model:'qwen3.5:9b'};AI.locDown=0;
+try{Object.assign(AI.loc,JSON.parse(localStorage.getItem('ysm-ai-local')||'{}'))}catch(e){}
+const locOn=()=>!!AI.loc.on&&!(AI.locDown&&Date.now()-AI.locDown<60000);
+const aiOn=()=>!!AI.key||locOn();
+function locSave(){try{localStorage.setItem('ysm-ai-local',JSON.stringify(AI.loc))}catch(e){}AI.hist=[];AI.snap='';AI.locDown=0;aiChip()}
+const locURL=()=>String(AI.loc.url||'http://localhost:11434').trim().replace(/\/+$/,'');
+function locFetch(path,opt={},ms=180000){const u=locURL()+path,ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
+  const o={...opt,mode:'cors',signal:ac.signal};if(/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(u))o.targetAddressSpace='loopback';
+  return fetch(u,o).finally(()=>clearTimeout(t))}
+async function locModels(){const r=await locFetch('/api/tags',{},8000);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();return (j.models||[]).map(m=>m.name)}
+// Anthropic 형식 대화(AI.hist)를 Ollama /api/chat 형식으로 바꿔 보내고, 답을 다시 Anthropic 형식 블록으로 돌려준다 (askAI 루프는 그대로)
+async function aiCallLocal(){
+  const msgs=[{role:'system',content:aiSystem()+'\n- 생각 과정은 쓰지 말고 바로 답한다.\n\n회사 데이터 스냅샷(JSON):\n'+AI.snap}];
+  for(const h of AI.hist){const C=Array.isArray(h.content)?h.content:[{type:'text',text:String(h.content)}];
+    if(h.role==='user'){const tx=C.filter(b=>b.type==='text').map(b=>b.text).join('\n');if(tx)msgs.push({role:'user',content:tx});
+      C.filter(b=>b.type==='tool_result').forEach(b=>msgs.push({role:'tool',tool_name:b.tool_name||'',content:String(b.content)}))}
+    else{const m={role:'assistant',content:C.filter(b=>b.type==='text').map(b=>b.text).join('\n')},tc=C.filter(b=>b.type==='tool_use');
+      if(tc.length)m.tool_calls=tc.map(b=>({function:{name:b.name,arguments:b.input||{}}}));msgs.push(m)}}
+  const tools=AI_TOOLS.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.input_schema}}));
+  let res;try{res=await locFetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({model:AI.loc.model,messages:msgs,tools,stream:false,think:false,keep_alive:'30m',options:{num_ctx:16384,temperature:0.3}})})}
+  catch(e){const x=new Error(e.name==='AbortError'?'timeout':'local-down');x.local=1;throw x}
+  let j=null;try{j=await res.json()}catch(e){}
+  if(!res.ok){const x=new Error((j&&j.error)||('HTTP '+res.status));x.local=1;x.status=res.status;throw x}
+  const m=j.message||{},content=[],txt=String(m.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim();
+  if(txt)content.push({type:'text',text:txt});
+  (m.tool_calls||[]).forEach((c,i)=>{let a=c.function&&c.function.arguments;if(typeof a==='string'){try{a=JSON.parse(a)}catch(e){a={}}}
+    content.push({type:'tool_use',id:'loc_'+Date.now()+'_'+i,name:c.function&&c.function.name,input:a||{}})});
+  return {content,stop_reason:content.some(b=>b.type==='tool_use')?'tool_use':'end_turn',local:1};
+}
 function aiSaveKey(k){AI.key=(k||'').trim();AI.hist=[];AI.snap='';try{if(AI.key)localStorage.setItem('ysm-ai-key',AI.key);else localStorage.removeItem('ysm-ai-key')}catch(e){}aiChip()}
-function aiChip(){const b=document.querySelector('#cover [data-aikey]');if(b){b.classList.toggle('ok',aiOn());b.title=aiOn()?'AI 연결됨 · 키 설정':'AI 키 연결'}}
+function aiChip(){const b=document.querySelector('#cover [data-aikey]');if(b){b.classList.toggle('ok',aiOn());b.title=locOn()?'로컬 AI 사용 중 · '+AI.loc.model:AI.loc.on?'로컬 AI 응답 없음'+(AI.key?' · Claude 사용':'')+' · 설정':AI.key?'AI 연결됨 · 키 설정':'AI 연결'}}
 function aiSnapshot(){
   const T=TODAY_D,y=T.getFullYear(),m=T.getMonth(),mp=(yy,mm)=>({start:ds(new Date(yy,mm,1)),end:ds(new Date(yy,mm+1,0))}),r0=v=>Math.round(+v||0);
   const inc=p=>{try{const I=income(p);return {매출:r0(I.sales),매출원가:r0(I.cogs),매출총이익:r0(I.gross),판관비:r0(I.sga),영업이익:r0(I.op)}}catch(e){return null}};
@@ -5556,16 +5590,20 @@ const AI_TOOLS=[
   {name:'open_screen',description:'앱의 업무 화면을 연다. 마인드맵 표지를 닫고 그 화면으로 이동한다.',
     input_schema:{type:'object',properties:{screen:{type:'string',description:'화면 id (시스템 프롬프트의 화면 목록)'}},required:['screen'],additionalProperties:false},strict:true}];
 function aiQuery(q){const k=q.table, arr=DB[k]||(k==='forecast'?DB.forecast:null);if(!Array.isArray(arr))return {error:'no table '+k};
-  const c=String(q.contains||'').trim().toLowerCase(), lim=Math.min(600,Math.max(1,+q.limit||200));
+  const c=String(q.contains||'').trim().toLowerCase(), lim=Math.min(AI.via==='local'?120:600,Math.max(1,+q.limit||(AI.via==='local'?60:200)));
   let R=arr.filter(r=>(!q.from||!r.date||r.date>=q.from)&&(!q.to||!r.date||r.date<=q.to)&&(!c||Object.values(r).some(v=>typeof v!=='object'&&String(v??'').toLowerCase().includes(c))));
   const n=R.length;R=R.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,lim).map(r=>{const o={};for(const [kk,v] of Object.entries(r)){if(['id','uuid','link','linkMod','autoAcc','itemAuto','file'].includes(kk)||v===''||v==null)continue;o[kk]=v}
     if(k==='ap')o.bal=r2(apBal(r)/rate(r.cur||'MXN'));if(k==='ar')o.bal=r2(arBal(r)/rate(r.cur||'MXN'));return o});
   return {table:k,total_rows:n,returned:R.length,today:TODAY,fx_default:FX(),rows:R}}
 async function aiCall(){
+  if(locOn()){try{const r=await aiCallLocal();AI.via='local';return r}
+    catch(e){if(e.status&&e.status!==404)throw e;AI.locDown=Date.now();aiChip();if(!AI.key)throw e}}
+  AI.via='claude';
   const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':AI.key,'anthropic-version':'2026-10-21',
       'anthropic-beta':'server-side-fallback-2026-07-01','anthropic-dangerous-direct-browser-access':'true'},
     body:JSON.stringify({model:AI.model,max_tokens:8000,output_config:{effort:'low'},fallbacks:'default',tools:AI_TOOLS,
-      system:[{type:'text',text:aiSystem()},{type:'text',text:'회사 데이터 스냅샷(JSON):\n'+AI.snap,cache_control:{type:'ephemeral'}}],messages:AI.hist})});
+      system:[{type:'text',text:aiSystem()},{type:'text',text:'회사 데이터 스냅샷(JSON):\n'+AI.snap,cache_control:{type:'ephemeral'}}],
+      messages:AI.hist.map(h=>Array.isArray(h.content)?{role:h.role,content:h.content.map(b=>{if(b.type==='tool_result'){const {tool_name,...r}=b;return r}if(b.type==='tool_use'&&String(b.id).startsWith('loc_'))return {...b,id:'toolu_'+String(b.id).replace(/\W/g,'')};return b})}:h).map(h=>Array.isArray(h.content)?{...h,content:h.content.map(b=>b.type==='tool_result'&&String(b.tool_use_id).startsWith('loc_')?{...b,tool_use_id:'toolu_'+String(b.tool_use_id).replace(/\W/g,'')}:b)}:h)})});
   let j=null;try{j=await res.json()}catch(e){}
   if(!res.ok){const e=new Error((j&&j.error&&j.error.message)||('HTTP '+res.status));e.status=res.status;throw e}
   return j;
@@ -5587,7 +5625,8 @@ async function askAI(text){
           else if(b.name==='query_rows'){out=JSON.stringify(aiQuery(b.input||{}))}
           else if(b.name==='show_table'){const x=b.input||{};tbl={h:'',head:(x.columns||[]).map(String),rows:(x.rows||[]).map(r=>(r||[]).map(v=>esc(String(v??'')))),num:x.numeric_columns||[],title:String(x.title||'')};out='표를 화면에 띄웠습니다'}
           else if(b.name==='open_screen'){const s=String(b.input&&b.input.screen||'');if(MODS[s]&&!MODS[s].hidden){opened=s;out=MODS[s].name+' 화면을 엽니다'}else out='알 수 없는 화면 id: '+s}}catch(e){out='오류: '+e.message}
-        return {type:'tool_result',tool_use_id:b.id,content:out}});
+        if(AI.via==='local'&&out.length>24000)out=out.slice(0,24000)+' …(잘림: 기간이나 contains로 좁혀서 다시 조회)';
+        return {type:'tool_result',tool_use_id:b.id,tool_name:b.name,content:out}});
       AI.hist.push({role:'user',content:results});
     }
     const say=msg&&msg.stop_reason==='refusal'?S('죄송해요, 그 요청에는 답할 수 없어요','Sorry, I can’t help with that','Lo siento, no puedo ayudar con eso')
@@ -5599,6 +5638,8 @@ async function askAI(text){
     if(opened)setTimeout(()=>{hideCover();go(opened)},1800);
   }catch(e){AI.busy=false;ENG.busy=false;voiceUI();
     if(AI.hist.length&&AI.hist[AI.hist.length-1].role==='user')AI.hist.pop();
+    if(e.local&&!e.status){voice.heard=heard;if(e.message==='timeout')AI.locDown=Date.now();runCmd(text,CL,true);return}
+    if(e.local&&e.status){const why=S('로컬 AI 오류: ','Local AI error: ','Error de IA local: ')+e.message+(e.status===404?S(' (🔑에서 설치된 모델을 고르세요)',' (pick an installed model with 🔑)',' (elige un modelo instalado con 🔑)'):'');answer({title:S('로컬 AI 오류','Local AI error','Error de IA local'),heard,say:why,ai:why});return}
     const st=e.status, why=st===401||st===403?S('API 키가 맞지 않아요. 🔑 버튼에서 다시 넣어 주세요','The API key was rejected. Re-enter it with the 🔑 button','La clave API no es válida. Vuelve a ingresarla con el botón 🔑')
       :st===429||st===529?S('지금 AI가 바빠요. 잠시 뒤 다시 물어봐 주세요','The AI is busy right now. Try again in a moment','La IA está ocupada. Inténtalo en un momento')
       :st===400&&/credit|balance|billing/i.test(e.message)?S('API 크레딧이 부족해요. Claude Console에서 결제 상태를 확인해 주세요','Your API credit is low. Check billing in the Claude Console','No hay crédito en la API. Revisa la facturación en Claude Console')
@@ -5609,13 +5650,30 @@ async function askAI(text){
 }
 const clean=t=>String(t).replace(/[*_#`>|]/g,'').replace(/\n+/g,' ');
 function aiKeyPanel(){const el=$('#mmAns');if(!el)return;clearTimeout(voice.closeT);el.classList.remove('dock');$('#cover').classList.remove('dock-on');
-  el.innerHTML=`<header><div><h3>AI 엔진 연결 (Claude API)</h3></div><div class="hb"><button class="x" data-ansx="1" aria-label="닫기">×</button></div></header>
+  const L_=AI.loc;
+  el.innerHTML=`<header><div><h3>AI 엔진 연결</h3></div><div class="hb"><button class="x" data-ansx="1" aria-label="닫기">×</button></div></header>
+    <h4 class="ai-h">① 로컬 AI (이 PC · Ollama · 무료)</h4>
+    <ol class="mic-help"><li><a href="https://ollama.com/download/windows" target="_blank" rel="noopener">Ollama 설치</a> 하고 <b>로컬AI_설치.bat</b>을 한 번 실행 (모델 내려받기 + 이 앱 주소 허용)</li>
+    <li>회사 자료는 <b>PC 밖으로 나가지 않아요</b>. Ollama가 꺼져 있으면 Claude 키 → 기존 검색 순으로 자동으로 넘어가요</li>
+    <li>처음 연결할 때 Chrome이 "로컬 네트워크/이 기기의 앱 접근"을 물으면 <b>허용</b>을 누르세요</li></ol>
+    <div class="ai-key"><label class="ai-tg"><input type="checkbox" id="locOn"${L_.on?' checked':''}> 사용</label><input id="locUrl" value="${esc(L_.url)}" title="Ollama 주소" style="max-width:190px">
+      <select id="locModel" title="모델">${[L_.model].map(m=>`<option>${esc(m)}</option>`).join('')}</select><button class="mm-full" data-locsave="1">저장·확인</button></div>
+    <p class="ai-st" id="locSt">${L_.on?(locOn()?'켜짐 · '+esc(L_.model):'응답 없음 · Ollama가 실행 중인지 확인'):'꺼짐'}</p>
+    <h4 class="ai-h">② Claude API (인터넷 · 유료)</h4>
     <ol class="mic-help"><li><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Claude Console → API Keys</a>에서 키를 만들어 붙여 넣으세요 (sk-ant-…)</li>
     <li>키는 <b>이 브라우저에만</b> 저장되고, 질문할 때 회사 데이터 요약과 함께 Anthropic API로만 보내집니다</li>
     <li>Console에서 월 사용 한도를 정해 두는 걸 권해요</li></ol>
     <div class="ai-key"><input id="aiKeyIn" type="password" placeholder="sk-ant-..." autocomplete="off" value="${esc(AI.key)}"><button class="mm-full" data-aisave="1">저장</button>${AI.key?'<button class="mm-full ghost" data-aidel="1">삭제</button>':''}</div>
     <p class="ai-st" id="aiSt">${AI.key?'연결됨 · 모델 Claude Opus 5.5':'아직 연결 안 됨'}</p>`;
-  el.hidden=false;setTimeout(()=>{const i=$('#aiKeyIn');if(i)i.focus()},50)}
+  el.hidden=false;if(L_.on)locFill()}
+async function locFill(){const sel=$('#locModel'),st=$('#locSt');try{const ms=await locModels();if(ms.length&&!ms.includes(AI.loc.model)){AI.loc.model=ms.find(m=>/^qwen3\.5:9b/.test(m))||ms.find(m=>/^qwen/.test(m))||ms[0];locSave()}if(sel&&ms.length){const cur=AI.loc.model;sel.innerHTML=uniq([...(ms.includes(cur)?[cur]:[]),...ms]).map(m=>`<option${m===cur?' selected':''}>${esc(m)}</option>`).join('')}
+    if(st)st.textContent=ms.length?(ms.includes(AI.loc.model)?'✓ 연결됨 · '+AI.loc.model:'⚠ 연결됨 · "'+AI.loc.model+'" 모델이 없어요. 목록에서 골라 저장하세요'):'⚠ 연결됨 · 설치된 모델이 없어요 (로컬AI_설치.bat 실행)';AI.locDown=0;aiChip();return ms}
+  catch(e){if(st)st.textContent='✕ Ollama에 연결하지 못했어요 · 실행 중인지, 로컬AI_설치.bat을 실행했는지, Chrome에서 로컬 네트워크 접근을 허용했는지 확인';return null}}
+async function locTest(){const st=$('#locSt');if(st)st.textContent='확인 중…';const ms=await locFill();if(!ms||!ms.includes(AI.loc.model))return;
+  if(st)st.textContent='모델 불러오는 중… (처음엔 10~60초)';
+  try{const keep=AI.hist,ks=AI.snap;AI.hist=[{role:'user',content:[{type:'text',text:'연결 확인: "연결됐습니다"라고만 답해.'}]}];AI.snap='{}';const t0=Date.now();const j=await aiCallLocal();AI.hist=[];AI.snap='';
+    if(st)st.textContent='✓ 로컬 AI 연결됨 · '+AI.loc.model+' · '+((Date.now()-t0)/1000).toFixed(1)+'초';CL='ko';speak('로컬 AI 연결됐습니다. 무엇이든 물어보세요')}
+  catch(e){AI.hist=[];AI.snap='';if(st)st.textContent='✕ '+e.message}}
 async function aiTest(){const st=$('#aiSt');if(st)st.textContent='확인 중…';
   try{const keep=AI.hist;AI.hist=[{role:'user',content:[{type:'text',text:'연결 확인: "연결됐습니다"라고만 답해.'}]}];AI.snap=AI.snap||'{}';const j=await aiCall();AI.hist=[];AI.snap='';
     if(st)st.textContent='✓ 연결됐습니다 · 이제 무엇이든 물어보세요';CL='ko';speak('연결됐습니다. 무엇이든 물어보세요')}
@@ -5965,7 +6023,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261204-085405';let VER_NEW=false;
+const APP_VER='20261204-145503';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6069,6 +6127,8 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#cover [data-aikey]')){aiKeyPanel();return}
   if(e.target.closest('#cover [data-aisave]')){const v=($('#aiKeyIn')||{}).value||'';aiSaveKey(v);if(AI.key)aiTest();else aiKeyPanel();return}
   if(e.target.closest('#cover [data-aidel]')){aiSaveKey('');aiKeyPanel();return}
+  if(e.target.closest('#cover [data-locsave]')){AI.loc.on=!!($('#locOn')||{}).checked;AI.loc.url=(($('#locUrl')||{}).value||'').trim()||'http://localhost:11434';AI.loc.model=(($('#locModel')||{}).value||'').trim()||AI.loc.model;locSave();
+    const st=$('#locSt');if(AI.loc.on)locTest();else if(st)st.textContent='꺼짐';return}
   if(e.target.closest('#cover .mm-ans')&&!e.target.closest('button,[data-cgo]'))return;
   if(e.target.closest('#cover [data-eng]')){engTap();return}
   if(e.target.closest('#cover [data-micretry]')){voice.denied=false;voice.micOk=false;voice.err='';$('#mmAns').hidden=true;voiceToggle();return}
