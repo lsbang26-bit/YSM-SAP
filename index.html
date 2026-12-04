@@ -5769,7 +5769,17 @@ function bkIDB(mode,fn){return new Promise(res=>{try{const r=indexedDB.open('ysm
 const bkPayload=()=>JSON.stringify({app:'YSM SAP',savedAt:new Date().toISOString(),data:DB,ui:LS.get(UKEY),layout:LS.get('ysm-sap-layout-v1')});
 const bkTime=d=>{if(!d)return '';const x=new Date(d);return `${x.getMonth()+1}/${x.getDate()} ${String(x.getHours()).padStart(2,'0')}:${String(x.getMinutes()).padStart(2,'0')}`};
 async function bkWrite(){if(!BK.h||!BK.ok||BK.busy)return;BK.busy=true;try{const w=await BK.h.createWritable();await w.write(bkPayload());await w.close();BK.at=new Date()}catch(e){BK.ok=false}BK.busy=false;try{renderNav()}catch(e){}}
-function bkQueue(){if(!BK.h||!BK.ok)return;clearTimeout(BK.t);BK.t=setTimeout(bkWrite,700)}
+function bkQueue(){syncQueue();if(!BK.h||!BK.ok)return;clearTimeout(BK.t);BK.t=setTimeout(bkWrite,700)}
+/* ---------- 휴대폰 보기 동기화: PC 앱이 Claude 자료함\동기화\ysm-sap-sync.json 에 자료를 써 두면 Claude가 휴대폰용 앱(Claude 앱의 Artifact)에 올림 ----------
+   휴대폰(Artifact)에서는 db 문서 sync/current {url,savedAt} 를 읽어 PC 자료로 바꿈. 휴대폰에서 고친 내용은 PC에 반영되지 않음 */
+const ART=!!(window.claude&&typeof window.claude.use==='function');let SYNC_T=null,SYNC_INFO=null;
+function syncQueue(d){try{if(ART||!IB.h||!IB.ok)return}catch(_){return}clearTimeout(SYNC_T);SYNC_T=setTimeout(syncWrite,d||90000)}
+async function syncWrite(){if(ART||!IB.h||!IB.ok)return;if((typeof PAY_OK!=='undefined'&&!PAY_OK)||(typeof TB_OK!=='undefined'&&!TB_OK)){syncQueue(30000);return}
+  try{const d=await IB.h.getDirectoryHandle('동기화',{create:true});const w=await (await d.getFileHandle('ysm-sap-sync.json',{create:true})).createWritable();await w.write(bkPayload());await w.close()}catch(_){}}
+(async()=>{if(!ART)return;let db=null;try{db=await window.claude.use('db')}catch(_){}if(!db)return;
+  try{const s=await db.doc('sync/current').get();if(!s.exists)return;const x=s.data()||{};if(!x.url||!/^(https:\/\/|\/_blob\/)/.test(String(x.url)))return;SYNC_INFO=x;try{renderNav()}catch(_){}
+    const local=+LS.get('ysm-sap-saved-at')||0,at=Date.parse(x.savedAt)||0;if(at&&at<=local+1000&&LS.get('ysm-sap-sync-url')===x.url)return;
+    toast('PC 자료를 불러오는 중입니다…');const j=await (await fetch(x.url)).json();if(!j||!j.data||!j.data.cash)return;LS.set('ysm-sap-sync-url',x.url);await bkApply(j)}catch(e){toast('PC 자료를 불러오지 못했습니다')}})();
 async function bkRead(h){try{const j=JSON.parse(await (await h.getFile()).text());return j&&j.data&&j.data.cash?j:null}catch(e){return null}}
 async function bkApply(j){DB=migrate(j.data);PAY_OK=true;LS.set(KEY,DB);clearTimeout(payT);await payPut(DB.payroll||[]);LS.set('ysm-sap-saved-at',Date.parse(j.savedAt)||Date.now());if(j.ui)LS.set(UKEY,j.ui);if(j.layout)LS.set('ysm-sap-layout-v1',j.layout);location.reload()}
 // 파일 쪽이 더 최신이면 불러오고, 아니면 지금 자료로 파일을 갱신
@@ -5943,13 +5953,13 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
 (()=>{let k=0;(DB.ar||[]).forEach(r=>{if(isCnFolio(r.folio)&&(+r.amount>0||+r.sub>0||+r.price>0)){fixRow(MODS.ar,r);k++}});if(k)save()})();
 (()=>{let k=0;IB_MODS.forEach(mod=>{const m=MODS[mod];(m&&DB[m.data]||[]).forEach(r=>{if(r.byClaude&&!r.newChk){r.newChk=1;r.isNew=1;k++}})});if(k)save()})();
 (async()=>{const h=await bkIDB('readonly',st=>st.get('ib'));if(!h)return;IB.h=h;IB.name=h.name;try{IB.ok=(await h.queryPermission({mode:'readwrite'}))==='granted'}catch(e){IB.ok=false}
-  if(IB.ok)await ibScan(true);try{renderNav()}catch(e){}})();
+  if(IB.ok){await ibScan(true);syncQueue(20000)}try{renderNav()}catch(e){}})();
 setInterval(()=>{if(IB.ok&&document.visibilityState==='visible')ibScan(true)},60000);
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.mgsel){UI.mgym=t.value;renderMain()}});
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261203-160627';let VER_NEW=false;
+const APP_VER='20261204-074600';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -5964,6 +5974,7 @@ setTimeout(verCheck,5000);setInterval(()=>{if(document.visibilityState==='visibl
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')verCheck()});
 window.addEventListener('focus',()=>{if(IB.ok)ibScan(true)});
 function bkFoot(){
+  if(ART)return `<div class="bkbox"><span class="bkst ok">📱 PC 자료 보기${SYNC_INFO&&SYNC_INFO.savedAt?' · '+bkTime(SYNC_INFO.savedAt)+' 기준':' · 아직 올라온 자료 없음'}</span><span class="muted small">휴대폰에서 고친 내용은 PC에 반영되지 않습니다</span></div>`;
   const st=BK.h?(BK.ok?`<span class="bkst ok">💾 ${esc(BK.name)} 자동 저장${BK.at?' · '+bkTime(BK.at):''}</span>`:`<button class="bkbtn warn" data-bk="re">💾 백업 파일 다시 연결 (${esc(BK.name)})</button>`)
     :`<button class="bkbtn" data-bk="conn">💾 백업 파일 연결 (자동 저장)</button>`;
   const ib=IB.h?(IB.ok?`<button class="bkbtn" data-ib="scan" title="연결된 폴더: ${esc(IB.name)} · 1분마다 자동 확인">🤖 Claude 자료함 · ${esc(IB.name)}${IB.last?' · '+bkTime(IB.last):''}</button>`:`<button class="bkbtn warn" data-ib="re">🤖 Claude 자료함 다시 연결 (${esc(IB.name)})</button>`)
