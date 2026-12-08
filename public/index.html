@@ -1268,7 +1268,7 @@ function syncFromAR(D){
   const ids=new Set(src.map(r=>r.id)), cur=new Map(D.outbound.filter(o=>o.arId).map(o=>[o.arId,o]));
   const n0=D.outbound.length;D.outbound=D.outbound.filter(o=>!o.arId||ids.has(o.arId));res.d=n0-D.outbound.length;
   const CX=crCtx(D);
-  src.forEach(r=>{const q=+r.qty>0?+r.qty:1, sub=+r.sub>0?+r.sub:(+r.qty||0)*(+r.price||0)-(+r.disc||0), sd=crSDate(r,CX)||r.date;
+  src.forEach(r=>{const q=+r.qty>0?+r.qty:1, sub=+r.sub>0?+r.sub:(+r.qty||0)*(+r.price||0)-(+r.disc||0), sd=crSDate(r,CX,D)||r.date;
     const v={date:sd,customer:r.customer.trim(),pn:String(r.pn||'').trim(),item:String(r.item||'').trim(),product:[r.pn,r.item].map(x=>String(x||'').trim()).filter(Boolean).join(' ')||'(품목 미지정)',qty:q,cur:r.cur||'MXN',fx:r.fx,price:Math.round(sub/q*10000)/10000,status:'출고완료',note:(r.folio?'Factura '+r.folio:'')+(sd!==r.date?` (발행 ${r.date} · ${sd.slice(0,7)} 매출)`:'')};
     const o=cur.get(r.id);
     if(!o){D.outbound.push(Object.assign({id:uid(),arId:r.id},v));res.o++}
@@ -1639,7 +1639,7 @@ function citCum(end){let t=0;for(let y=+citY0().slice(0,4);y<=+end.slice(0,4);y+
    자산 − 부채 = 기초 자본 + 운영 시작 후 순이익 + 외화환산 조정(재무상태표는 현재 환율이라 손익의 환산손익을 되돌림) 이 되게 함.
    화면마다 인식 기준이 달라 생기는 금액(출고 vs Factura, 급여 발생 vs 지급, 이자 발생 vs 지급 …)은 대사 계정으로 재무상태표에 보여 줌.
    각 거래의 대사 금액 = 손익 효과 − 자산 증가 + 부채 증가 (차변 잔액이면 자산, 대변 잔액이면 부채) */
-const RC_LBL={unbilled:'미청구 매출채권 (출고 − Factura)',grir:'입고 미정산 (입고 − 원재료 Factura)',apMisc:'재무제표 미반영 매입·지출 (계정 확인 필요)',assetPend:'자산 취득 (자산현황 미등록)',
+const RC_LBL={unbilled:'미청구 매출채권 (출고 − Factura)',accrS:'미청구 매출채권 (Factura 미발행 매출 잔액, 누계)',grir:'입고 미정산 (입고 − 원재료 Factura)',apMisc:'재무제표 미반영 매입·지출 (계정 확인 필요)',assetPend:'자산 취득 (자산현황 미등록)',
   unlinked:'정산 미연결 (경리자료 없는 지급·수금)',vatImp:'수입 부가세 (면장 ↔ 납부)',vatClr:'부가세 정산 차이 (Factura ↔ 입출금 IVA)',payNet:'미지급 급여 (발생 − 공제 − 지급)',
   hqPay:'미지급 본사관리비',intPay:'미지급 이자 (발생 − 지급)',loanClr:'차입금 자금 대사 (차입금현황 ↔ 경리자료)',xfer:'계좌 이체 미대사',cashMisc:'경리자료 미분류 (기타 부채·세금)',
   allowPaid:'제수당 지급 (경리자료 미연결)',deptMiss:'부서 미지정 인건비',taxDiff:'원천징수 대사 (신고·Factura Ret)'};
@@ -1651,7 +1651,7 @@ function bsRecon(o,end){const O=addDs(OP_START(),-1);if(!(end>O))return o;if(RCC
   // 매출: 출고 = 매출, Factura = 외상매출 + 부가세(미수분)
   DB.outbound.forEach(r=>{if(inp(r.date))add('unbilled',lineAmt(r))});
   // 이월매출: Factura 미발행 매출 (그 달 말일)
-  Object.keys(DB.ship||{}).forEach(ym=>{if(inp(crYmEnd(ym)))add('unbilled',crClose(ym).accMx)});
+  Object.keys(DB.ship||{}).forEach(ym=>{if(inp(crYmEnd(ym)))add('accrS',crClose(ym).accMx);crRev(ym).L.forEach(x=>{if(x.mx&&inp(x.r.date))add('accrS',-x.mx)})});
   const EV={ar:new Map(),ap:new Map()};
   DB.ar.forEach(r=>{if(inp(r.date)&&!isScrapAr(r)){const A=mx(r,'amount');add('unbilled',-(A-A*vR(cnTarget(r)||r)))}
     if(isScrapAr(r)){const sd=scrapDate(r);if(sd!==r.date){const A=mx(r,'amount'),v=A-A*vR(r);if(inp(sd))add('unbilled',v);if(inp(r.date))add('unbilled',-v)}}
@@ -2541,6 +2541,7 @@ function ledgerData(p){
   // 손익 계정: 기간 안의 것만
   DB.outbound.forEach(r=>{if(!inP(r,p))return;const v=lineAmt(r);post(acc('매출','제품매출','cr'),r.date,0,v,{src:'outbound',rid:r.id,memo:[r.pn,r.item].filter(Boolean).join(' ')+(+r.qty?` · ${nf0.format(+r.qty)}${r.unit?' '+r.unit:''}`:''),party:r.customer||'',ctr:'외상매출금',fc:fc(r,(+r.qty||0)*(+r.price||0))})});
   Object.keys(DB.ship||{}).forEach(ym=>{const e=crYmEnd(ym);if(!inP({date:e},p))return;const C=crClose(ym);if(Math.abs(C.accMx)>0.005)post(acc('매출','제품매출','cr'),e,0,C.accMx,{src:'carry',rid:'',memo:`${ym} Factura 미발행 매출 (출고 − Factura, US$ ${plain(C.acc)})`,party:'생산팀 출고 실적',ctr:'미청구 매출채권'})});
+  Object.keys(DB.ship||{}).forEach(ym=>crRev(ym).L.forEach(x=>{if(!x.mx||!inP(x.r,p))return;post(acc('매출','제품매출','cr'),x.r.date,x.mx,0,{src:'carry',rid:x.r.id,memo:`${ym} Factura 미발행 매출 상계 (Factura ${x.r.folio||''}, US$ ${plain(x.take)})`,party:x.r.customer||'',ctr:'미청구 매출채권'})}));
   DB.inbound.forEach(r=>{if(!inP(r,p)||r.check==='반품')return;const v=lineAmt(r)+(+r.igi||0)+(+r.dta||0);post(acc('제조원가','원·부재료 매입 (입고)','dr'),r.date,v,0,{src:'inbound',rid:r.id,memo:(r.kind?r.kind+' · ':'')+(r.item||''),party:r.vendor||'',ctr:'외상매입금 (외상매입 화면)',fc:fc(r,(+r.qty||0)*(+r.price||0))})});
   const PG=new Map(),LCV=cedCov();(DB.payroll||[]).forEach(r=>{if(!inP(r,p))return;const g=MFG_DEPTS.includes(r.dept)?'제조원가':SGA_DEPTS.includes(r.dept)?'판매비와관리비':null;if(!g)return;const k=g+'|'+r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PG.get(k);if(!x)PG.set(k,x={g,date:r.date,lab:[r.ptype,r.per].filter(Boolean).join(' ')||'급여',n:new Set(),w:0,s:0});x.n.add(r.emp);x.w+=payGross(r);x.s+=payERm(r,LCV)});
   cedRows(p).forEach(c=>{const g=MFG_DEPTS.includes(c.dept)?'제조원가':SGA_DEPTS.includes(c.dept)?'판매비와관리비':null;if(!g)return;const k=g+'|ced|'+c.date+'|'+c.kind;let x=PG.get(k);if(!x)PG.set(k,x={g,date:c.date,lab:c.ym+(c.kind==='inf'?' INFONAVIT·RCV':' IMSS')+' cédula',n:new Set(),w:0,s:0});x.s+=cedER(c)});
@@ -4104,7 +4105,7 @@ function mgSrc(key,q){const L=[],A=(r,src,amt,extra)=>L.push(Object.assign({date
   const dep=f=>DB.assets.filter(f).forEach(r=>{const v=assetDep(r,q);if(v)A({date:q.end,party:r.name||r.item||'',item:r.item||r.name||''},'자산현황',v,{acc:'감가상각비'})});
   const rm=()=>{DB.inbound.filter(r=>inP(r,q)&&r.check!=='반품').forEach(r=>A(r,'입고현황',lineAmt(r)+(+r.igi||0)+(+r.dta||0)));DB.ap.filter(r=>!isAdv(r)&&inP(r,q)&&isRmRow(r)).forEach(r=>A(r,'외상매입',expAmt(r)));DB.cash.filter(r=>inP(r,q)&&isRmRow(r)&&r.type!=='이체').forEach(r=>A(r,'경리자료',(r.type==='입금'?-1:1)*expAmt(r)))};
   const MAIN=['전력비','가스수도료','소모품비','수선비','운반비','외주가공비'],SGA=ACCOUNTS['판관비용'].filter(a=>!['급여','외상매입금 지급','미지급금 지급','본사관리비 지급'].includes(a));
-  ({매출액:()=>{DB.outbound.filter(r=>inP(r,q)).forEach(r=>A(r,'출고현황',lineAmt(r)));Object.keys(DB.ship||{}).forEach(ym=>{const e=crYmEnd(ym);if(inP({date:e},q)){const C=crClose(ym);if(Math.abs(C.accMx)>0.005)A({date:e,party:'Factura 미발행 매출',item:ym+' 출고 − Factura (US$ '+plain(C.acc)+')'},'이월매출',C.accMx)}})},
+  ({매출액:()=>{DB.outbound.filter(r=>inP(r,q)).forEach(r=>A(r,'출고현황',lineAmt(r)));Object.keys(DB.ship||{}).forEach(ym=>{const e=crYmEnd(ym);if(inP({date:e},q)){const C=crClose(ym);if(Math.abs(C.accMx)>0.005)A({date:e,party:'Factura 미발행 매출',item:ym+' 출고 − Factura (US$ '+plain(C.acc)+')'},'이월매출',C.accMx)}crRev(ym).L.forEach(x=>{if(x.mx&&inP(x.r,q))A({date:x.r.date,party:x.r.customer,item:ym+' 미발행 매출 상계 · Factura '+(x.r.folio||'')},'이월매출',-x.mx)})})},
     스크랩:()=>DB.cash.filter(r=>r.type==='입금'&&inP(r,q)&&/scrap|스크랩/i.test([r.memo,r.item,r.party,r.desc].join(' '))).forEach(r=>A(r,'경리자료',mx(r,'amount')-ivaPart(r))),
     재료비:()=>{rm();exp('제조비용',['외주가공비'])},원부재료:rm,외주비:()=>exp('제조비용',['외주가공비']),
     노무비:()=>{pay(MFG_DEPTS);exp('제조비용',['노무비'])},정규직:()=>{pay(MFG_DEPTS);exp('제조비용',['노무비'])},
@@ -4485,7 +4486,11 @@ function crSym(r,X){if(!validD(r.date))return {ym:'',why:''};const own=r.date.sl
   if(+r.date.slice(8,10)<=X.cut&&X.on(r.customer)&&!crIsScrap(r)&&!/renta|montacarg/i.test(crTxt(r)))return {ym:crPrevYm(own),why:'자동'};
   return {ym:own,why:''}}
 // 출고(매출) 일자: 귀속월이 발행월보다 앞이면 귀속월 말일, 뒤면 귀속월 1일
-function crSDate(r,X){const s=crSym(r,X).ym;if(!s||!validD(r.date))return r.date;const own=r.date.slice(0,7);return s<own?crYmEnd(s):s>own?s+'-01':r.date}
+// 마감 확정한 달(DB.ship[ym].close)의 미발행 매출과 상계할 Factura: 수동 지정(r.accr) 또는 귀속월이 확정 달인데 확정 때 계산에 없던 늦은 Factura. r.accr='-' 는 상계 안 함
+function crMatch(r,X,D){D=D||DB;if(!validD(r.date)||crIsScrap(r)||r.accr==='-')return '';const S=D.ship||{};
+  if(/^\d{4}-\d\d$/.test(r.accr||'')){const c=(S[r.accr]||{}).close;return c&&r.date>crYmEnd(r.accr)?r.accr:''}
+  const s=crSym(r,X).ym;if(!s||s>=r.date.slice(0,7))return '';const c=(S[s]||{}).close;return c&&!(c.ids||[]).includes(r.id)?s:''}
+function crSDate(r,X,D){if(crMatch(r,X,D))return r.date;const s=crSym(r,X).ym;if(!s||!validD(r.date))return r.date;const own=r.date.slice(0,7);return s<own?crYmEnd(s):s>own?s+'-01':r.date}
 // Factura 순매출 US$ (부가세 제외, Credit Note는 −)
 function crNet(r){let s=+r.sub;if(!s){const q=+r.qty||0;s=q*(+r.price||0)-(+r.disc||0);if(!s){const A=+r.amount||0,t=parseFloat(String(r.iva||'').replace('%',''))/100||0;s=A/(1+t)}}return s}
 function crUsd(r){const s=crNet(r);if((r.cur||'MXN')==='USD')return s;const f=+r.fx||rateAt(r.date);return f?s/f:0}
@@ -4501,14 +4506,26 @@ function crClose(ym){const key=ym+'|'+DB.ar.length+'|'+JSON.stringify([SET().sal
   const X=crCtx(DB),S=(DB.ship||{})[ym]||null,rows=S?S.rows:[],kws=uniq(rows.map(x=>crKw(x.n)).filter(Boolean)),G=new Map();
   rows.forEach(x=>{const k=crKw(x.n);const g=G.get(k)||{kw:k,names:[],ship:0,plan:0,fIn:0,fNx:0,fL:[],cust:new Set()};g.names.push(x.n);g.ship+=+x.usd||0;g.plan+=+x.plan||0;G.set(k,g)});
   const other=new Map(),F=[];
-  DB.ar.forEach(r=>{if(!r.customer||!validD(r.date)||crIsScrap(r))return;const s=crSym(r,X);if(s.ym!==ym)return;const u=crUsd(r),nx=r.date.slice(0,7)>ym;F.push({r,u,nx,why:s.why});
+  DB.ar.forEach(r=>{if(!r.customer||!validD(r.date)||crIsScrap(r))return;const s=crSym(r,X);if(s.ym!==ym||crMatch(r,X)===ym)return;const u=crUsd(r),nx=r.date.slice(0,7)>ym;F.push({r,u,nx,why:s.why});
     const k=crGroupOf(r.customer,kws),g=k?G.get(k):null;if(g){g.cust.add(r.customer.trim());g[nx?'fNx':'fIn']+=u;g.fL.push(r)}
     else{const c=r.customer.trim(),o=other.get(c)||{c,fIn:0,fNx:0};o[nx?'fNx':'fIn']+=u;other.set(c,o)}});
   const off=(S&&S.off)||{},onn=(S&&S.on)||{},fx=rateAt(crYmEnd(ym));
   const groups=[...G.values()].map(g=>{const diff=g.ship-g.fIn-g.fNx,inc=Math.abs(diff)>0.005&&(diff>0?!off[g.kw]:!!onn[g.kw]);return Object.assign(g,{diff,inc})});
-  const acc=sumBy(groups.filter(g=>g.inc),g=>g.diff),o={ym,S,groups,other:[...other.values()].sort((a,b)=>b.fIn+b.fNx-a.fIn-a.fNx),F,acc,fx,accMx:acc*fx};CRC.set(key,o);return o}
+  const cl=S&&S.close;if(cl)groups.forEach(g=>{g.accF=+((cl.acc||{})[g.kw])||0});
+  const acc=cl?sumBy(Object.values(cl.acc||{}),v=>+v||0):sumBy(groups.filter(g=>g.inc),g=>g.diff),fxA=cl?+cl.fx||fx:fx,o={ym,S,cl,groups,other:[...other.values()].sort((a,b)=>b.fIn+b.fNx-a.fIn-a.fNx),F,acc,fx:fxA,accMx:acc*fxA};CRC.set(key,o);return o}
 // 기간 안에 말일이 있는 마감 월의 미발행 매출 (MXN)
-const crAccr=p=>sumBy(Object.keys(DB.ship||{}).filter(ym=>{const e=crYmEnd(ym);return e>=p.start&&e<=p.end}),ym=>crClose(ym).accMx);
+// 확정 달 미발행 매출의 상계: 상계 대상 Factura를 날짜순으로 고객 그룹별 잔액까지 차감 (잔액보다 큰 부분은 발행 달 매출로 남음)
+function crRev(ym){const S=(DB.ship||{})[ym],cl=S&&S.close;if(!cl)return {L:[],bal:{},acc:{}};const key='rev|'+ym+'|'+DB.ar.length+'|'+JSON.stringify(cl);if(CRC.has(key))return CRC.get(key);
+  const X=crCtx(DB),kws=Object.keys(cl.acc||{}),rem=Object.assign({},cl.acc||{}),L=[];
+  DB.ar.filter(r=>r.customer&&crMatch(r,X)===ym).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0).forEach(r=>{const kw=crGroupOf(r.customer,kws),u=crUsd(r);let take=0;
+    if(kw&&rem[kw]!=null){take=u>0?Math.min(u,Math.max(0,rem[kw])):Math.max(u,-((+cl.acc[kw]||0)-rem[kw]));rem[kw]-=take}L.push({r,kw,u,take,mx:take*(+cl.fx||0),man:r.accr===ym})});
+  const o={L,bal:rem,acc:cl.acc};CRC.set(key,o);return o}
+const crRevIn=p=>sumBy(Object.keys(DB.ship||{}),ym=>sumBy(crRev(ym).L.filter(x=>x.r.date>=p.start&&x.r.date<=p.end),'mx'));
+const crAccr=p=>sumBy(Object.keys(DB.ship||{}).filter(ym=>{const e=crYmEnd(ym);return e>=p.start&&e<=p.end}),ym=>crClose(ym).accMx)-crRevIn(p);
+// 받은 마감 확정 요청(settings.crCloseReq)을 출고 실적이 들어온 달부터 확정
+function crCloseNow(ym){const S=(DB.ship||{})[ym];if(!S)return false;CRC=new Map();const C=crClose(ym);if(C.cl)return true;
+  const acc={};C.groups.filter(g=>g.inc).forEach(g=>{acc[g.kw]=Math.round(g.diff*100)/100});S.close={at:new Date().toISOString(),fx:C.fx,acc,ids:C.F.map(x=>x.r.id),kws:C.groups.map(g=>g.kw)};CRC=new Map();return true}
+function crAutoClose(){const q=SET().crCloseReq||[];if(!q.length)return 0;const left=q.filter(ym=>!crCloseNow(ym));const n=q.length-left.length;SET().crCloseReq=left;return n}
 // 생산팀 SALES 엑셀: Monthly report 시트의 Customer / Monthly rate (Plan, Result) 표. 달은 파일 이름(SALES 11 2026, 11월)에서 찾음
 function crParse(wb){let out=null;wb.SheetNames.forEach(sn=>{if(out)return;const A=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:'',raw:true});
   for(let i=0;i<A.length-1&&!out;i++){const c=A[i].findIndex(v=>/^customer$/i.test(String(v).trim()));if(c<0)continue;const h=A[i+1],p=h.findIndex(v=>/^plan$/i.test(String(v).trim()));if(p<0||!/^result$/i.test(String(h[p+1]).trim()))continue;
@@ -4530,31 +4547,39 @@ function crToolbar(){const S=crS(),ks=uniq([...Object.keys(DB.ship||{}),...Array
     <button class="btn" data-crup="1" style="margin-left:auto;flex:none" title="생산팀 SALES 엑셀(Monthly report 시트)을 올립니다. 파일 이름의 달(SALES 11 2026, 11월)로 저장합니다">⇪ 생산팀 출고 실적 올리기</button>
     <button class="btn" data-crxls="1" style="flex:none" title="고객별 대사와 이월 Factura를 엑셀로 내려받습니다">⇩ 엑셀 출력</button>`}
 // 이월 Factura 표: 발행월 ym의 초(1~10일) Factura와 다음 달 초 Factura
-function crEdgeRows(ym,X){const nx=crNextYm(ym),L=[];DB.ar.forEach(r=>{if(!r.customer||!validD(r.date)||crIsScrap(r))return;const own=r.date.slice(0,7),d=+r.date.slice(8,10),s=crSym(r,X);
+function crEdgeRows(ym,X){const nx=crNextYm(ym),L=[];DB.ar.forEach(r=>{if(!r.customer||!validD(r.date)||crIsScrap(r)||crMatch(r,X))return;const own=r.date.slice(0,7),d=+r.date.slice(8,10),s=crSym(r,X);
   if((own===nx||own===ym)&&(d<=Math.max(10,X.cut)||s.ym!==own))L.push({r,own,s,u:crUsd(r)})});return L.sort((a,b)=>a.r.date<b.r.date?-1:a.r.date>b.r.date?1:String(a.r.customer).localeCompare(String(b.r.customer)))}
 function crPage(){const S=crS(),ym=S.ym,X=crCtx(DB),C=crClose(ym),mm=k=>+k.slice(5)+'월',nx=crNextYm(ym),pv=crPrevYm(ym);
-  const shipT=sumBy(C.groups,'ship'),fIn=sumBy(C.F.filter(x=>!x.nx),'u'),fNx=sumBy(C.F.filter(x=>x.nx),'u'),prevIn=sumBy(DB.ar.filter(r=>r.customer&&validD(r.date)&&r.date.slice(0,7)===ym&&!crIsScrap(r)&&crSym(r,X).ym<ym),crUsd);
+  const shipT=sumBy(C.groups,'ship'),fIn=sumBy(C.F.filter(x=>!x.nx),'u'),fNx=sumBy(C.F.filter(x=>x.nx),'u'),prevIn=sumBy(DB.ar.filter(r=>r.customer&&validD(r.date)&&r.date.slice(0,7)===ym&&!crIsScrap(r)&&!crMatch(r,X)&&crSym(r,X).ym<ym),crUsd);
   const kp=`<section class="kpis">
     <div class="kpi"><span class="l">${mm(ym)} 출고 실적 (생산팀)</span><span class="v">${C.S?'US$ '+plain(shipT):'–'}</span><span class="s">${C.S?esc(C.S.file||'')+' · '+C.groups.length+'개 고객':'생산팀 SALES 엑셀을 올려 주세요'}</span></div>
     <div class="kpi"><span class="l">${mm(ym)} 귀속 Factura</span><span class="v">US$ ${plain(fIn+fNx)}</span><span class="s">${mm(ym)} 발행 ${plain(fIn)} · ${mm(nx)} 초 발행 ${plain(fNx)}</span></div>
-    <div class="kpi ${C.acc>0.005?'warn':''}"><span class="l">Factura 미발행 매출 (반영)</span><span class="v">US$ ${plain(C.acc)}</span><span class="s">MXN ${plain(C.accMx)} · ${mm(ym)} 말 환율 ${C.fx.toFixed(4)} · 미청구 매출채권</span></div>
+    <div class="kpi ${C.acc>0.005?'warn':''}"><span class="l">Factura 미발행 매출 (${C.cl?'마감 확정':'반영, 미확정'})</span><span class="v">US$ ${plain(C.acc)}</span><span class="s">MXN ${plain(C.accMx)} · 환율 ${C.fx.toFixed(4)}${C.cl?` · 상계 ${plain(sumBy(crRev(ym).L,'take'))} · 잔액 <b>${plain(sumBy(Object.values(crRev(ym).bal),v=>+v||0))}</b>`:''}</span></div>
     <div class="kpi"><span class="l">${mm(ym)} 발행 중 ${mm(pv)} 매출 (전월 이월)</span><span class="v">US$ ${plain(prevIn)}</span><span class="s">${mm(ym)} 손익에서 빠지고 ${mm(pv)}로 갑니다</span></div></section>`;
   const tot=k=>sumBy(C.groups,k);
-  const grp=C.S?`<div class="card"><header><h2>고객별 대사 · ${esc(ym)} 출고 vs Factura</h2><span class="meta">US$ (부가세 제외) · 스크랩 제외 · 반영 체크한 차이만 ${mm(ym)} 매출로 잡음</span></header><div class="tw"><table><thead><tr><th>생산팀 고객</th><th>앱 고객사 (검색어)</th><th class="n">출고 실적</th><th class="n">${mm(ym)} 발행</th><th class="n">${mm(nx)} 발행 (${mm(ym)}분)</th><th class="n">Factura 계</th><th class="n">미발행 (출고 − Factura)</th><th>반영</th></tr></thead><tbody>
+  const grp=C.S?`<div class="card"><header><h2>고객별 대사 · ${esc(ym)} 출고 vs Factura</h2><span class="meta">US$ (부가세 제외) · 스크랩 제외 · 반영 체크한 차이만 ${mm(ym)} 매출로 잡음</span>${C.cl?`<span class="pill good" title="${esc(C.cl.at)}">마감 확정 ${esc(String(C.cl.at).slice(0,10))}</span><button type="button" class="btn" data-crreopen="${ym}" style="margin-left:8px">확정 취소</button>`:`<button type="button" class="btn primary" data-crclose="${ym}" style="margin-left:8px" title="지금 반영 금액으로 ${mm(ym)} 미발행 매출을 고정합니다. 이후 발행되는 Factura는 이 금액에서 상계(−)합니다">🔒 ${mm(ym)} 마감 확정</button>`}</header><div class="tw"><table><thead><tr><th>생산팀 고객</th><th>앱 고객사 (검색어)</th><th class="n">출고 실적</th><th class="n">${mm(ym)} 발행</th><th class="n">${mm(nx)} 발행 (${mm(ym)}분)</th><th class="n">Factura 계</th><th class="n">미발행 (출고 − Factura)</th><th>반영</th></tr></thead><tbody>
     ${C.groups.map(g=>`<tr><td>${esc(g.names.join(' + '))}</td><td><input class="cell" data-crkw="${esc(g.names.join('\u0001'))}" value="${esc(g.kw)}" style="width:170px" title="${esc([...g.cust].join(', ')||'맞는 고객사 없음')}">${g.cust.size?`<div class="muted" style="font-size:11px">${esc([...g.cust].join(', '))}</div>`:'<div class="neg" style="font-size:11px">맞는 고객사 없음</div>'}</td>
-      <td class="n">${crU(g.ship)}</td><td class="n">${crU(g.fIn)}</td><td class="n">${crU(g.fNx)}</td><td class="n">${crU(g.fIn+g.fNx)}</td><td class="n"><b>${crU(g.diff)}</b></td>
-      <td>${Math.abs(g.diff)>0.005?`<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-crinc="${esc(g.kw)}"${g.inc?' checked':''}>${g.diff>0?'미발행 매출':'초과 발행'}</label>`:'<span class="muted">일치</span>'}</td></tr>`).join('')}
+      <td class="n">${crU(g.ship)}</td><td class="n">${crU(g.fIn)}</td><td class="n">${crU(g.fNx)}</td><td class="n">${crU(g.fIn+g.fNx)}</td><td class="n"><b>${crU(g.diff)}</b>${C.cl&&Math.abs((g.accF||0)-(g.inc?g.diff:0))>0.005?`<div class="muted" style="font-size:11px">확정 ${plain(g.accF||0)}</div>`:''}</td>
+      <td>${C.cl?(g.accF?'<span class="muted">확정</span>':''):Math.abs(g.diff)>0.005?`<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-crinc="${esc(g.kw)}"${g.inc?' checked':''}>${g.diff>0?'미발행 매출':'초과 발행'}</label>`:'<span class="muted">일치</span>'}</td></tr>`).join('')}
     <tr><td><b>합계</b></td><td></td><td class="n"><b>${crU(tot('ship'))}</b></td><td class="n"><b>${crU(tot('fIn'))}</b></td><td class="n"><b>${crU(tot('fNx'))}</b></td><td class="n"><b>${crU(tot('fIn')+tot('fNx'))}</b></td><td class="n"><b>${crU(tot('diff'))}</b></td><td><b>${crU(C.acc)}</b></td></tr></tbody></table></div>
     ${C.other.length?`<div class="body"><div class="muted" style="font-size:12px;margin-bottom:4px">출고 실적에 없는 고객사의 ${mm(ym)} 귀속 Factura (미발행 계산에서 제외)</div><div class="tw"><table class="tight"><thead><tr><th>고객사</th><th class="n">${mm(ym)} 발행</th><th class="n">${mm(nx)} 발행</th></tr></thead><tbody>${C.other.map(o=>`<tr><td>${esc(o.c)}</td><td class="n">${crU(o.fIn)}</td><td class="n">${crU(o.fNx)}</td></tr>`).join('')}</tbody></table></div></div>`:''}</div>`
     :`<div class="card"><header><h2>고객별 대사 · ${esc(ym)}</h2></header><div class="empty" style="line-height:1.7">${esc(ym)} 생산팀 출고 실적이 없습니다.<br>위의 <b>⇪ 생산팀 출고 실적 올리기</b>로 SALES 엑셀을 올리거나, YSM 자료함의 <b>생산실적</b> 폴더에 넣어 주세요.<br>출고 실적이 있어야 Factura 미발행 매출을 잡을 수 있습니다.</div></div>`;
   const E=crEdgeRows(ym,X),row=x=>{const r=x.r,prev=x.s.ym<x.own;return `<tr${prev?' class="on"':''}><td>${esc(r.date)}</td><td>${esc(r.folio||'')}</td><td>${esc(r.customer)}</td><td>${esc(String(r.itemEs||r.item||'').slice(0,46))}</td><td class="n">${crU(x.u)}</td>
     <td><label style="display:flex;gap:4px;align-items:center;white-space:nowrap"><input type="checkbox" data-crsym="${r.id}"${prev?' checked':''}>${mm(crPrevYm(x.own))} 매출</label></td><td>${x.s.why?pill(x.s.why==='자동'?'자동 ('+X.cut+'일까지)':x.s.why):''}${x.s.man?` <button type="button" class="act" data-crauto="${r.id}" title="수동 지정을 지우고 자동 규칙으로 되돌립니다">자동</button>`:''}</td></tr>`};
   const tb=(L,t)=>`<div class="card"><header><h2>${t}</h2><span class="meta">${L.filter(x=>x.s.ym<x.own).length}건 전월 매출 · US$ ${plain(sumBy(L.filter(x=>x.s.ym<x.own),'u'))}</span></header>${L.length?`<div class="tw"><table><thead><tr><th>발행일</th><th>Folio</th><th>고객사</th><th>품목</th><th class="n">US$</th><th>귀속</th><th>근거</th></tr></thead><tbody>${L.map(row).join('')}</tbody></table></div>`:'<div class="empty">해당 Factura가 없습니다.</div>'}</div>`;
+  const cms=Object.keys(DB.ship||{}).filter(k=>DB.ship[k].close&&k<=ym).sort();
+  const bal=cms.length?`<div class="card"><header><h2>Factura 미발행 매출 잔액 (누계, ${esc(ym)} 말까지 마감 확정분)</h2><span class="meta">확정 금액 − 나중에 발행된 Factura 상계 = 재무상태표 미청구 매출채권</span></header><div class="tw"><table><thead><tr><th>마감 월</th><th>고객 그룹</th><th class="n">미발행 확정</th><th>상계 Factura (발행일 · Folio · 상계액)</th><th class="n">상계 계</th><th class="n">잔액</th></tr></thead><tbody>
+    ${cms.map(k=>{const R=crRev(k),cl=DB.ship[k].close,end=crYmEnd(ym);return Object.keys(cl.acc).map(kw=>{const L=R.L.filter(x=>x.kw===kw&&x.r.date<=end),used=sumBy(L,'take'),cand=DB.ar.filter(r=>r.customer&&validD(r.date)&&r.date>crYmEnd(k)&&r.date<=end&&!crIsScrap(r)&&crGroupOf(r.customer,cl.kws||[])===kw&&!crMatch(r,X)&&!(cl.ids||[]).includes(r.id)).sort((a,b)=>a.date<b.date?-1:1).slice(0,12);
+      return `<tr><td>${esc(k)}</td><td>${esc(kw)}</td><td class="n">${crU(+cl.acc[kw]||0)}</td><td style="font-size:12px">${L.map(x=>`<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-craccr="${x.r.id}" data-crk="${k}" checked>${esc(x.r.date)} · ${esc(x.r.folio||'')} · US$ ${plain(x.take)}${x.take!==x.u?` <span class="muted">(Factura ${plain(x.u)})</span>`:''}${x.man?'':' <span class="muted">자동</span>'}</label>`).join('')}
+        ${cand.length?`<details><summary class="muted" style="cursor:pointer">상계 후보 ${cand.length}건</summary>${cand.map(r=>`<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-craccr="${r.id}" data-crk="${k}">${esc(r.date)} · ${esc(r.folio||'')} · ${esc(String(r.itemEs||r.item||'').slice(0,30))} · US$ ${plain(crUsd(r))}</label>`).join('')}</details>`:''}</td>
+        <td class="n">${crU(-used)}</td><td class="n"><b>${crU((+cl.acc[kw]||0)-used)}</b></td></tr>`}).join('')}).join('')}
+    <tr><td><b>합계</b></td><td></td><td class="n"><b>${crU(sumBy(cms,k=>sumBy(Object.values(DB.ship[k].close.acc),v=>+v||0)))}</b></td><td></td><td class="n"><b>${crU(-sumBy(cms,k=>sumBy(crRev(k).L.filter(x=>x.r.date<=crYmEnd(ym)),'take')))}</b></td><td class="n"><b>${crU(sumBy(cms,k=>sumBy(Object.values(DB.ship[k].close.acc),v=>+v||0)-sumBy(crRev(k).L.filter(x=>x.r.date<=crYmEnd(ym)),'take')))}</b></td></tr></tbody></table></div>
+    <div class="body muted" style="font-size:12px">귀속월이 마감 확정 달인 늦은 Factura(CIERRE ○월 등)는 자동으로 상계합니다. 그 외 Factura는 후보에서 체크하면 상계되고, 체크를 풀면 상계하지 않고 발행한 달 매출로 둡니다. 상계액은 확정 환율로 그 Factura 발행 달 매출에서 빼고, 잔액은 다음 달로 계속 이어집니다.</div></div>`:'';
   const cs=uniq(DB.ar.filter(r=>r.customer&&!crIsScrap(r)).map(r=>r.customer.trim())).sort();
   const cust=`<details class="card"><summary style="padding:12px 16px;cursor:pointer"><b>월말 마감 고객 설정</b> <span class="muted" style="font-size:12px">자동 규칙은 월말 마감 고객에만 적용 · 주 단위로 발행하는 고객은 수시 발행으로 자동 분류</span></summary><div class="tw"><table class="tight"><thead><tr><th>고객사</th><th>자동 판단</th><th>설정</th></tr></thead><tbody>
     ${cs.map(c=>`<tr><td>${esc(c)}</td><td>${X.weekly.has(c)?'수시 발행 (주 단위)':'월말 마감'}</td><td><select data-crcust="${esc(c)}" style="width:120px">${[['','자동'],['on','월말 마감'],['off','수시 발행']].map(([v,l])=>`<option value="${v}"${(X.ov[c]||'')===v?' selected':''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></details>`;
-  return `<div class="content">${kp}${grp}${tb(E.filter(x=>x.own===nx),`${mm(nx)} 초 발행 Factura → ${mm(ym)} 매출 여부`)}${tb(E.filter(x=>x.own===ym),`${mm(ym)} 초 발행 Factura → ${mm(pv)} 매출 여부`)}${cust}
-    <div class="body" style="font-size:12px;color:var(--faint);padding:0 4px 16px">매출은 출고한 달에 잡습니다. 월말 마감 고객이 다음 달 ${X.cut}일까지 발행한 Factura와 품목 설명에 "CIERRE ○월"이 있는 Factura는 그 전월 매출로 보고, 체크로 바꿀 수 있습니다. 마감 월에 생산팀 출고 실적을 올리면 고객별로 출고 − Factura 차이를 Factura 미발행 매출(미청구 매출채권)로 그 달 손익에 넣습니다. 나중에 그 달 몫 Factura가 발행되어 귀속되면 미발행 금액은 저절로 줄어듭니다. 손익·경영실적·계정원장·재무상태표에 모두 반영됩니다.</div></div>`}
+  return `<div class="content">${kp}${grp}${bal}${tb(E.filter(x=>x.own===nx),`${mm(nx)} 초 발행 Factura → ${mm(ym)} 매출 여부`)}${tb(E.filter(x=>x.own===ym),`${mm(ym)} 초 발행 Factura → ${mm(pv)} 매출 여부`)}${cust}
+    <div class="body" style="font-size:12px;color:var(--faint);padding:0 4px 16px">매출은 출고한 달에 잡습니다. 월말 마감 고객이 다음 달 ${X.cut}일까지 발행한 Factura와 품목 설명에 "CIERRE ○월"이 있는 Factura는 그 전월 매출로 보고, 체크로 바꿀 수 있습니다. 마감 월에 생산팀 출고 실적을 올리면 고객별로 출고 − Factura 차이를 Factura 미발행 매출(미청구 매출채권)로 그 달 손익에 넣습니다. <b>마감 확정</b>을 누르면 그 금액이 고정되고, 이후 발행되는 그 달 몫 Factura는 미발행 매출 잔액에서 상계(−)되어 발행 달 매출에 중복되지 않습니다. 남은 잔액은 누계로 재무상태표 미청구 매출채권에 이어집니다. 손익·경영실적·계정원장·재무상태표에 모두 반영됩니다.</div></div>`}
 async function crXls(){const S=crS(),ym=S.ym,X=crCtx(DB),C=crClose(ym);const L=await xlsStyleLib()||window.XLSX;if(!L){toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');return}
   const F={name:'맑은 고딕',sz:9},bd={style:'thin',color:{rgb:'D0D5DD'}},B={top:bd,bottom:bd,left:bd,right:bd},NF='#,##0.00_ ;[Red]\\-#,##0.00\\ ',rd=v=>Math.round((+v||0)*100)/100,mm=k=>+k.slice(5)+'월',nx=crNextYm(ym);
   const sty=(ws,h)=>{const rg=L.utils.decode_range(ws['!ref']);for(let R=rg.s.r;R<=rg.e.r;R++)for(let c=rg.s.c;c<=rg.e.c;c++){const a=L.utils.encode_cell({r:R,c}),x=ws[a]||(ws[a]={t:'s',v:''});x.s={font:Object.assign({},F,R<=h?{bold:true}:{}),border:R>=h?B:undefined};if(R===h)x.s.fill={fgColor:{rgb:'EEF1F5'}};if(x.t==='n')x.z=NF}};
@@ -4568,11 +4593,14 @@ async function crXls(){const S=crS(),ym=S.ym,X=crCtx(DB),C=crClose(ym);const L=a
     const ws=L.utils.aoa_to_sheet([[`${ym} 귀속 Factura`],[''],H,...D]);sty(ws,2);ws['!cols']=[{wch:11},{wch:8},{wch:30},{wch:40},{wch:6},{wch:15},{wch:15},{wch:9},{wch:8}];L.utils.book_append_sheet(wb,ws,'귀속 Factura')}
   L.writeFile(wb,`이월매출_${ym}.xlsx`)}
 Object.assign(MODS,{carry:{name:'이월매출',desc:'월말 마감 Factura를 출고한 달 매출로 옮기고, 생산팀 출고 실적과 Factura를 고객별로 비교해 Factura 미발행 매출을 그 달 매출로 잡습니다',page:()=>crPage(),toolbar:()=>crToolbar()}});
-document.addEventListener('click',e=>{const t=e.target;if(!t.closest)return;const b=t.closest('[data-crup],[data-crxls],[data-crauto]');if(!b)return;const d=b.dataset;
+document.addEventListener('click',e=>{const t=e.target;if(!t.closest)return;const b=t.closest('[data-crup],[data-crxls],[data-crauto],[data-crclose],[data-crreopen]');if(!b)return;const d=b.dataset;
+  if(d.crclose){if(crCloseNow(d.crclose)){save();renderMain();toast(`${d.crclose} Factura 미발행 매출을 확정했습니다 · US$ ${plain(crClose(d.crclose).acc)}`)}return}
+  if(d.crreopen){const S=(DB.ship||{})[d.crreopen];if(S&&confirm(`${d.crreopen} 마감 확정을 취소할까요? 미발행 매출을 다시 계산하고, 상계 처리도 풀립니다.`)){delete S.close;CRC=new Map();save();renderMain()}return}
   if(d.crup){crUpload();return}if(d.crxls){crXls();return}
   if(d.crauto){const r=DB.ar.find(x=>x.id===d.crauto);if(r){delete r.sym;CRC=new Map();save();renderMain()}}});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset||{};
   if(d.crym){crS().ym=t.value;saveUI();renderMain();return}
+  if(d.craccr){const r=DB.ar.find(x=>x.id===d.craccr);if(!r)return;if(t.checked)r.accr=d.crk;else r.accr='-';CRC=new Map();save();renderMain();return}
   if(d.crcut){const v=parseInt(t.value,10);SET().salesCut=v>=0&&v<=15?v:4;CRC=new Map();save();renderMain();return}
   if(d.crsym){const r=DB.ar.find(x=>x.id===d.crsym);if(!r)return;const own=r.date.slice(0,7);r.sym=t.checked?crPrevYm(own):own;CRC=new Map();save();renderMain();return}
   if(d.crinc){const S=(DB.ship||{})[crS().ym];if(!S)return;const g=crClose(crS().ym).groups.find(x=>x.kw===d.crinc);if(!g)return;S.off=Object.assign({},S.off||{});S.on=Object.assign({},S.on||{});
@@ -6128,6 +6156,7 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(j&&!isX&&Array.isArray(j.taxdecl)){j.taxdecl.forEach(c=>{if(!c||!/^\d{4}-\d\d$/.test(c.ym||''))return;DB.taxdecl=Object.assign({},DB.taxdecl||{});DB.taxdecl[c.ym]=Object.assign({},DB.taxdecl[c.ym]||{},c);by.paytax=(by.paytax||0)+1;n++});TXC=null;j.rows=j.rows||{}}
       if(j&&!isX&&Array.isArray(j.finiq)){const F=Array.isArray(DB.finiq)?DB.finiq.slice():[];j.finiq.forEach(c=>{if(!c||!validD(c.date)||!(+c.perc>0))return;const k=String(c.no||c.name)+'|'+c.date,i=F.findIndex(x=>String(x.no||x.name)+'|'+x.date===k),v=Object.assign({id:i>=0?F[i].id:uid()},c,{dept:c.dept==='관리'?'관리':'생산'});if(i>=0)F[i]=v;else F.push(v);by.paytax=(by.paytax||0)+1;n++});DB.finiq=F;TXC=null;calcReset();j.rows=j.rows||{}}
       if(j&&!isX&&Array.isArray(j.cedula)){j.cedula.forEach(c=>{if(!c||!/^\d{4}-\d\d$/.test(c.ym||'')||!CED_IN[c.kind])return;DB.sscedula=Object.assign({},DB.sscedula||{},{[c.ym+'|'+c.kind]:c});by.paytax=(by.paytax||0)+1;n++});j.rows=j.rows||{}}
+      if(j&&!isX&&Array.isArray(j.shipClose)){SET().crCloseReq=uniq([...(SET().crCloseReq||[]),...j.shipClose.filter(x=>/^\d{4}-\d\d$/.test(x))]);n++;by.carry=(by.carry||0)+1;j.rows=j.rows||{}}
       if(j&&!isX&&j.mgmt&&j.mgmt.ym){DB.mgmt=Object.assign({},DB.mgmt||{},{[j.mgmt.ym]:j.mgmt});UI.mgym=j.mgmt.ym;by.repm=(by.repm||0)+1;n++;j.rows=j.rows||{}}
       // closing book (경영회의자료 폴더 엑셀): 여러 달 경영실적 mgmts [{ym,...}], 월말 재고 장부 invBook {ym:{usd,mxn,moldMxn}}, 기초 시산표 opening {date,groups,othA,othL} (같은 달·같은 키는 새 자료로 바꿈)
       if(j&&!isX&&Array.isArray(j.mgmts)){const M=Object.assign({},DB.mgmt||{});j.mgmts.forEach(g=>{if(!g||!/^\d{4}-\d\d$/.test(g.ym||''))return;if(M[g.ym]&&!M[g.ym].hist&&g.hist)return;M[g.ym]=g;by.repm=(by.repm||0)+1;n++});DB.mgmt=M;j.rows=j.rows||{}}
@@ -6142,6 +6171,7 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
     IB.last=new Date();if(files){if(by.payroll)hcSyncPay();save();quiet?bgRender():renderMain();if(n)koFix(false)}
     if(IB.dups&&IB.dups.length&&!modal){modal={type:'dup',src:'ib',list:IB.dups};IB.dups=[];renderModal()}
     if(IB.cum&&IB.cum.length){const c=uniq(IB.cum);IB.cum=[];toast(`누계 lista de raya ${c.length}개는 넣지 않았습니다 (${c.join(', ')}). 한 기간짜리 파일을 넣어 주세요`)}
+    if(crAutoClose()){save();quiet?bgRender():renderMain()}
     if(n)toast(`자료함 자료 ${n}건을 반영했습니다 (${Object.entries(by).map(([k,v])=>`${(MODS[k]||{}).name||k} ${v}건`).join(', ')})`,{label:'보기',fn:()=>go(Object.keys(by)[0])});
     else if(files&&!quiet)toast('자료함 파일을 읽었지만 새 자료가 없습니다 (이미 등록된 CFDI UUID)');else if(!quiet)toast('자료함에 새 파일이 없습니다')}
   catch(e){IB.ok=false;try{renderNav()}catch(_){}}IB.busy=false;return n}
@@ -6160,7 +6190,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261208-091728';let VER_NEW=false;
+const APP_VER='20261208-093559';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
