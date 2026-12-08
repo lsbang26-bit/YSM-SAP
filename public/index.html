@@ -4496,7 +4496,7 @@ function crNet(r){let s=+r.sub;if(!s){const q=+r.qty||0;s=q*(+r.price||0)-(+r.di
 function crUsd(r){const s=crNet(r);if((r.cur||'MXN')==='USD')return s;const f=+r.fx||rateAt(r.date);return f?s/f:0}
 // 생산팀 고객명 → 앱 고객사 검색어 (사용자가 바꾼 값은 settings.shipMap)
 const CR_KW={'MMX':'HYUNDAI MOBIS','A/S PAINT':'HYUNDAI MOBIS','한국단자':'MEXKET','NNM':'NAMYANG','SEOHAN US':'SEOHAN AUTO USA','SEOHAN MX':'SEOHAN AUTO MEXICO','DONGHEE':'DONGHEE','MCM':'HL MANDO CORPORATION',
-  'MCM(MDH)':'MDH','MCA':'MANDO AMERICA','AUTOLIV':'AUTOLIV','KMX':'KIA','DONGWON':'DONGWON','TRANSYS':'TRANSYS','HANWHA':'HANWHA','KMIN':'KMIN'};
+  'MCM(MDH)':'MDH','MCA':'HL MANDO AMERICA CORPORATION','AUTOLIV':'AUTOLIV','KMX':'KIA','DONGWON':'DONGWON','TRANSYS':'TRANSYS','HANWHA':'HANWHA','KMIN':'KMIN'};
 const crKw=n=>{const m=SET().shipMap||{},k=String(n||'').trim();return String(m[k]??CR_KW[k.toUpperCase()]??k).trim()};
 // 앱 고객사 → 그룹 검색어 (가장 길게 맞는 검색어)
 function crGroupOf(cust,kws,r){if(r&&r.crg){const k=crKw(r.crg);if(kws.includes(k))return k}const c=String(cust||'').toUpperCase();let best='';kws.forEach(k=>{if(k&&c.includes(k.toUpperCase())&&k.length>best.length)best=k});return best}
@@ -4558,7 +4558,7 @@ function crPage(){const S=crS(),ym=S.ym,X=crCtx(DB),C=crClose(ym),mm=k=>+k.slice
     <div class="kpi"><span class="l">${mm(ym)} 발행 중 ${mm(pv)} 매출 (전월 이월)</span><span class="v">US$ ${plain(prevIn)}</span><span class="s">${mm(ym)} 손익에서 빠지고 ${mm(pv)}로 갑니다</span></div></section>`;
   const tot=k=>sumBy(C.groups,k);
   const grp=C.S?`<div class="card"><header><h2>고객별 대사 · ${esc(ym)} 출고 vs Factura</h2><span class="meta">US$ (부가세 제외) · 스크랩 제외 · 반영 체크한 차이만 ${mm(ym)} 매출로 잡음</span>${C.cl?`<span class="pill good" title="${esc(C.cl.at)}">마감 확정 ${esc(String(C.cl.at).slice(0,10))}</span><button type="button" class="btn" data-crreopen="${ym}" style="margin-left:8px">확정 취소</button>`:`<button type="button" class="btn primary" data-crclose="${ym}" style="margin-left:8px" title="지금 반영 금액으로 ${mm(ym)} 미발행 매출을 고정합니다. 이후 발행되는 Factura는 이 금액에서 상계(−)합니다">🔒 ${mm(ym)} 마감 확정</button>`}</header><div class="tw"><table><thead><tr><th>생산팀 고객</th><th>앱 고객사 (검색어)</th><th class="n">출고 실적</th><th class="n">${mm(ym)} 발행</th><th class="n">${mm(nx)} 발행 (${mm(ym)}분)</th><th class="n">Factura 계</th><th class="n">미발행 (출고 − Factura)</th><th>반영</th></tr></thead><tbody>
-    ${C.groups.map(g=>`<tr><td>${esc(g.names.join(' + '))}</td><td><input class="cell" data-crkw="${esc(g.names.join('\u0001'))}" value="${esc(g.kw)}" style="width:170px" title="${esc([...g.cust].join(', ')||'맞는 고객사 없음')}">${g.cust.size?`<div class="muted" style="font-size:11px">${esc([...g.cust].join(', '))}</div>`:'<div class="neg" style="font-size:11px">맞는 고객사 없음</div>'}</td>
+    ${C.groups.map(g=>`<tr><td>${esc(g.names.join(' + '))}</td><td><input class="cell" data-crkw="${esc(g.names.join('\u0001'))}" value="${esc(g.kw)}" style="width:170px" title="${esc([...g.cust].join(', ')||'맞는 고객사 없음')}">${g.cust.size?`<div class="muted" style="font-size:11px">${esc([...g.cust].join(', '))}</div>`:(()=>{const kw=String(g.kw||'').toUpperCase(),all=kw?uniq(DB.ar.map(r=>String(r.customer||'').trim()).filter(c=>c&&c.toUpperCase().includes(kw))):[];return all.length?`<div class="muted" style="font-size:11px">${esc(all.join(', '))} · 이 달 Factura 없음</div>`:'<div class="neg" style="font-size:11px">맞는 고객사 없음</div>'})()}</td>
       <td class="n">${crU(g.ship)}</td><td class="n">${crU(g.fIn)}</td><td class="n">${crU(g.fNx)}</td><td class="n">${crU(g.fIn+g.fNx)}</td><td class="n"><b>${crU(g.diff)}</b>${C.cl&&Math.abs((g.accF||0)-(g.inc?g.diff:0))>0.005?`<div class="muted" style="font-size:11px">확정 ${plain(g.accF||0)}</div>`:''}</td>
       <td>${C.cl?(g.accF?'<span class="muted">확정</span>':''):Math.abs(g.diff)>0.005?`<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-crinc="${esc(g.kw)}"${g.inc?' checked':''}>${g.diff>0?'미발행 매출':'초과 발행'}</label>`:'<span class="muted">일치</span>'}</td></tr>`).join('')}
     <tr><td><b>합계</b></td><td></td><td class="n"><b>${crU(tot('ship'))}</b></td><td class="n"><b>${crU(tot('fIn'))}</b></td><td class="n"><b>${crU(tot('fNx'))}</b></td><td class="n"><b>${crU(tot('fIn')+tot('fNx'))}</b></td><td class="n"><b>${crU(tot('diff'))}</b></td><td><b>${crU(C.acc)}</b></td></tr></tbody></table></div>
@@ -6190,7 +6190,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261208-101119';let VER_NEW=false;
+const APP_VER='20261208-101518';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
