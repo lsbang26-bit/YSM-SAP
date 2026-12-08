@@ -1534,20 +1534,23 @@ function payLiab(end){const f=payAccFrom(),CV=cedCov(),pf0=payAccPrev()||f,P=(DB
   const I=DB.cash.filter(r=>isIsnPay(r)&&validD(r.date)&&r.date>=f&&r.date<=end),A=taxAdjRows().filter(x=>x.date<=end),adj=sumBy(A,x=>x.isr),oth=sumBy(A,x=>x.other),FQ=finiqRows().filter(r=>r.date>=f&&r.date<=end),fqI=sumBy(FQ,r=>+r.isr||0),fqW=sumBy(FQ,finiqWh);
   return {isnAcc:sumBy(P,x=>x.isn||0)+sumBy(A,x=>x.isn),isnPaid:sumBy(I,r=>(r.type==='입금'?-1:1)*mx(r,'amount')),isrAcc:sumBy(P,x=>x.isr||0)+adj+fqI,othAcc:oth,whAcc:sumBy(P,x=>x.wh)+adj+oth+fqW,ssAcc:sumBy(P,x=>x.ss),whPaid:sumBy(S,x=>x.wh),ssPaid:sumBy(S,x=>x.er)}}
 const expBy=(cat,acc,p)=>(cat==='판관비용'&&acc==='퇴직급여'?finiqBy('관리',p):0)+sumBy(DB.ap.filter(r=>!isAdv(r)&&r.cat===cat&&r.account===acc&&inP(r,p)),expAmt)+sumBy(DB.cash.filter(r=>r.type==='출금'&&r.cat===cat&&r.account===acc&&inP(r,p)&&!isPayCash(r)),expAmt)-sumBy(DB.cash.filter(r=>r.type==='입금'&&r.cat===cat&&r.account===acc&&inP(r,p)),expAmt);
+// 회사부담금 (클로징북 기준, 사용자 2026-12-08): 부서와 관계없이 IMSS = 제조경비 복리후생비, RCV(SAR)·INFONAVIT·ISN = 판관비 복리후생비
+const erPart=(r,CV)=>{const g=f=>cvx(CV,r.date,f)?0:mx(r,f);return {imss:g('imssPat'),oth:g('rcv')+g('infPat')+mx(r,'isn')}};
+function erSplit(p){const CV=cedCov(),D=[...MFG_DEPTS,...SGA_DEPTS];let imss=0,oth=0;(DB.payroll||[]).forEach(r=>{if(!inP(r,p)||!D.includes(r.dept))return;const e=erPart(r,CV);imss+=e.imss;oth+=e.oth});cedRows(p).forEach(x=>{if(!D.includes(x.dept))return;imss+=x.imssPat;oth+=x.rcv+x.infPat});return {imss,oth}}
 // labor cost by department: payroll records (gross + employer contributions) when the period has any; otherwise daily wage × days
 function laborCost(depts,p){
   const all=(DB.payroll||[]).filter(r=>inP(r,p));
-  if(all.length){const rows=all.filter(r=>depts.includes(r.dept)),CV=cedCov();return {wage:sumBy(rows,payGross),social:sumBy(rows,r=>payERm(r,CV))+sumBy(cedRows(p).filter(x=>depts.includes(x.dept)),cedER),src:'payroll'}}
+  if(all.length){const rows=all.filter(r=>depts.includes(r.dept)),E=erSplit(p);return {wage:sumBy(rows,payGross),social:depts===MFG_DEPTS?E.imss:E.oth,src:'payroll'}}
   return {wage:deptCost(depts,p),social:0,src:'estimate'};
 }
 const deptCost=(depts,p)=>sumBy(DB.employees.filter(e=>depts.includes(e.dept)),e=>empCost(e,p));
 const deptAllow=(depts,p)=>sumBy(DB.employees.filter(e=>depts.includes(e.dept)),e=>{const a=accrual(e,p.start,p.end);return a.ag+a.vp+a.sf});
 function mfgCalc(p){
   const begRM=rmInv(addDs(p.start,-1)), purch=rmPurch(p.start,p.end), endRM=rmInv(p.end), transfer=0, rm=begRM+purch-endRM-transfer;
-  const L=laborCost(MFG_DEPTS,p), wage=L.wage+expBy('제조비용','노무비',p), social=L.social, allow=deptAllow(MFG_DEPTS,p), retire=finiqBy('생산',p), labor=wage+social+allow+retire, hq=hqAlloc(p).mfg;
+  const L=laborCost(MFG_DEPTS,p), wage=L.wage+expBy('제조비용','노무비',p), social=L.social, allow=deptAllow(MFG_DEPTS,p), retire=finiqBy('생산',p), labor=wage+allow+retire, hq=hqAlloc(p).mfg;
   const dep=sumBy(DB.assets.filter(isMfgAsset),r=>assetDep(r,p)), ex={};
   MFG_EXP.forEach(a=>ex[a]=expBy('제조비용',a,p));
-  const overhead=dep+sumBy(MFG_EXP,a=>ex[a])+hq, total=rm+labor+overhead, I0=invVal(addDs(p.start,-1)), I1=invVal(p.end), begWIP=I0.wip||0, endWIP=I1.wip||0, cogm=total+begWIP-endWIP, begFG=I0.fg, endFG=I1.fg;
+  const overhead=dep+social+sumBy(MFG_EXP,a=>ex[a])+hq, total=rm+labor+overhead, I0=invVal(addDs(p.start,-1)), I1=invVal(p.end), begWIP=I0.wip||0, endWIP=I1.wip||0, cogm=total+begWIP-endWIP, begFG=I0.fg, endFG=I1.fg;
   return {begRM,purch,transfer,endRM,rm,wage,social,allow,retire,labor,dep,ex,hq,overhead,total,begWIP,endWIP,cogm,begFG,endFG,cogs:cogm+begFG-endFG};
 }
 // exchange rates: each US$ document keeps its booking rate (fx); month-end closing rates (fxHist) revalue open balances; today uses the 환율 setting
@@ -2543,9 +2546,9 @@ function ledgerData(p){
   Object.keys(DB.ship||{}).forEach(ym=>{const e=crYmEnd(ym);if(!inP({date:e},p))return;const C=crClose(ym);if(Math.abs(C.accMx)>0.005)post(acc('매출','제품매출','cr'),e,0,C.accMx,{src:'carry',rid:'',memo:`${ym} Factura 미발행 매출 (출고 − Factura, US$ ${plain(C.acc)})`,party:'생산팀 출고 실적',ctr:'미청구 매출채권'})});
   Object.keys(DB.ship||{}).forEach(ym=>crRev(ym).L.forEach(x=>{if(!x.mx||!inP(x.r,p))return;post(acc('매출','제품매출','cr'),x.r.date,x.mx,0,{src:'carry',rid:x.r.id,memo:`${ym} Factura 미발행 매출 상계 (Factura ${x.r.folio||''}, US$ ${plain(x.take)})`,party:x.r.customer||'',ctr:'미청구 매출채권'})}));
   DB.inbound.forEach(r=>{if(!inP(r,p)||r.check==='반품')return;const v=lineAmt(r)+(+r.igi||0)+(+r.dta||0);post(acc('제조원가','원·부재료 매입 (입고)','dr'),r.date,v,0,{src:'inbound',rid:r.id,memo:(r.kind?r.kind+' · ':'')+(r.item||''),party:r.vendor||'',ctr:'외상매입금 (외상매입 화면)',fc:fc(r,(+r.qty||0)*(+r.price||0))})});
-  const PG=new Map(),LCV=cedCov();(DB.payroll||[]).forEach(r=>{if(!inP(r,p))return;const g=MFG_DEPTS.includes(r.dept)?'제조원가':SGA_DEPTS.includes(r.dept)?'판매비와관리비':null;if(!g)return;const k=g+'|'+r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PG.get(k);if(!x)PG.set(k,x={g,date:r.date,lab:[r.ptype,r.per].filter(Boolean).join(' ')||'급여',n:new Set(),w:0,s:0});x.n.add(r.emp);x.w+=payGross(r);x.s+=payERm(r,LCV)});
-  cedRows(p).forEach(c=>{const g=MFG_DEPTS.includes(c.dept)?'제조원가':SGA_DEPTS.includes(c.dept)?'판매비와관리비':null;if(!g)return;const k=g+'|ced|'+c.date+'|'+c.kind;let x=PG.get(k);if(!x)PG.set(k,x={g,date:c.date,lab:c.ym+(c.kind==='inf'?' INFONAVIT·RCV':' IMSS')+' cédula',n:new Set(),w:0,s:0});x.s+=cedER(c)});
-  PG.forEach(x=>{const o={src:'payroll',memo:x.n.size?`${x.lab} · ${x.n.size}명`:x.lab,party:'',ctr:'급여지급내역'};post(acc(x.g,x.g==='제조원가'?'노무비 (급여)':'급여','dr'),x.date,x.w,0,o);post(acc(x.g,'법정복리비','dr'),x.date,x.s,0,Object.assign({},o,{ctr:'회사부담금 (IMSS·RCV·Infonavit·ISN)'}))});
+  const PG=new Map(),LCV=cedCov();(DB.payroll||[]).forEach(r=>{if(!inP(r,p))return;const g=MFG_DEPTS.includes(r.dept)?'제조원가':SGA_DEPTS.includes(r.dept)?'판매비와관리비':null;if(!g)return;const k=g+'|'+r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PG.get(k);if(!x)PG.set(k,x={g,date:r.date,lab:[r.ptype,r.per].filter(Boolean).join(' ')||'급여',n:new Set(),w:0,si:0,so:0});x.n.add(r.emp);x.w+=payGross(r);const e=erPart(r,LCV);x.si+=e.imss;x.so+=e.oth});
+  cedRows(p).forEach(c=>{const g=MFG_DEPTS.includes(c.dept)?'제조원가':SGA_DEPTS.includes(c.dept)?'판매비와관리비':null;if(!g)return;const k=g+'|ced|'+c.date+'|'+c.kind;let x=PG.get(k);if(!x)PG.set(k,x={g,date:c.date,lab:c.ym+(c.kind==='inf'?' INFONAVIT·RCV':' IMSS')+' cédula',n:new Set(),w:0,si:0,so:0});x.si+=c.imssPat;x.so+=c.rcv+c.infPat});
+  PG.forEach(x=>{const o={src:'payroll',memo:x.n.size?`${x.lab} · ${x.n.size}명`:x.lab,party:'',ctr:'급여지급내역'};post(acc(x.g,x.g==='제조원가'?'노무비 (급여)':'급여','dr'),x.date,x.w,0,o);if(x.si)post(acc('제조원가','복리후생비 (회사부담)','dr'),x.date,x.si,0,Object.assign({},o,{ctr:'회사부담금 IMSS'}));if(x.so)post(acc('판매비와관리비','복리후생비 (회사부담)','dr'),x.date,x.so,0,Object.assign({},o,{ctr:'회사부담금 RCV·Infonavit·ISN'}))});
   // 급여 예수금·회사부담금 발생 (운영 시작 전달 급여부터, 회차별로 묶음)
   const PQ=new Map(),pf=payAccFrom();(DB.payroll||[]).forEach(r=>{if(!validD(r.date)||r.date>p.end)return;const v=payAccOf(r,LCV);if(!v)return;const k=r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PQ.get(k);if(!x)PQ.set(k,x={date:r.date,lab:[r.ptype,r.per].filter(Boolean).join(' ')||'급여',wh:0,ss:0,isn:0});x.wh+=v.wh;x.ss+=v.ss;x.isn+=v.isn||0});
   taxAdjRows().forEach(a=>{if(a.date>p.end)return;const o={src:'payroll',party:'SAT',ctr:a.decl?'세금 신고서':'외상매입 원천징수'};if(a.isr||a.other)post(acc('부채','예수금','cr'),a.date,0,a.isr+a.other,Object.assign({memo:a.ym+(a.decl?' 신고 기준 조정 (급여 ISR '+plain(a.isr)+' · 용역 ISR·IVA Ret '+plain(a.other)+')':' 용역·운송 ISR·IVA Ret')},o));if(a.isn)post(acc('부채','미지급 급여세','cr'),a.date,0,a.isn,Object.assign({},o,{party:'주정부',memo:a.ym+' ISN 신고 기준 조정'}))});
@@ -2599,8 +2602,8 @@ function ledgerXls(){if(!LGC||!LGC.a)return;if(!window.XLSX){toast('엑셀 기�
 // 재무제표·제조원가명세서 항목 상세: 계정원장 데이터에서 그 항목을 이루는 계정·거래를 골라 팝업으로 보여줌
 const fsdA=(...ids)=>a=>ids.includes(a.id), fsdG=(g,ex=[])=>a=>a.g===g&&!ex.includes(a.n);
 const FSD_PL={sales:['매출액',fsdA('매출|제품매출')],
-  sga:['판매비와관리비',fsdG('판매비와관리비')],wage:['급상여 (영업·관리)',fsdA('판매비와관리비|급여')],social:['법정복리비 (영업·관리)',fsdA('판매비와관리비|법정복리비')],hq:['본사관리비 (판관 배부분)',fsdA('판매비와관리비|본사관리비 배부')],
-  allow:['제수당 (영업·관리)',fsdA('판매비와관리비|제수당')],dep:['감가상각비 (판관)',fsdA('판매비와관리비|감가상각비')],other:['기타 판관비',fsdG('판매비와관리비',['급여','법정복리비','본사관리비 배부','제수당','감가상각비'])],
+  sga:['판매비와관리비',fsdG('판매비와관리비')],wage:['급상여 (영업·관리)',fsdA('판매비와관리비|급여')],social:['복리후생비 · 회사부담 RCV·Infonavit·ISN',fsdA('판매비와관리비|복리후생비 (회사부담)')],hq:['본사관리비 (판관 배부분)',fsdA('판매비와관리비|본사관리비 배부')],
+  allow:['제수당 (영업·관리)',fsdA('판매비와관리비|제수당')],dep:['감가상각비 (판관)',fsdA('판매비와관리비|감가상각비')],other:['기타 판관비',fsdG('판매비와관리비',['급여','복리후생비 (회사부담)','본사관리비 배부','제수당','감가상각비'])],
   finInc:['금융수익',fsdG('영업외수익')],intInc:['이자수익',fsdA('영업외수익|이자수익')],scrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매')],othInc:['기타 영업외수익',a=>a.g==='영업외수익'&&a.n!=='이자수익'&&a.n!=='외화환산이익'&&a.n!=='스크랩 판매',e=>e.src!=='fs'],
   fxGain:['외환차익 (US$ 외상 결제)',fsdA('영업외수익|외환차익'),e=>e.src==='fs'],fxtGain:['외화환산이익',fsdA('영업외수익|외화환산이익')],
   finExp:['금융비용',fsdG('영업외비용')],interest:['이자비용 (차입금현황)',fsdA('영업외비용|이자비용')],fxLoss:['외환차손 (US$ 외상 결제)',fsdA('영업외비용|외환차손'),e=>e.src==='fs'],fxtLoss:['외화환산손실',fsdA('영업외비용|외화환산손실')],
@@ -2608,8 +2611,8 @@ const FSD_PL={sales:['매출액',fsdA('매출|제품매출')],
 const FSD_BS={cashBal:['현금및현금성자산',a=>a.n.startsWith('보통예금 · ')],ar:['매출채권 (외상매출)',fsdA('자산|외상매출금')],fixed:['유형자산 장부가액',a=>a.n.startsWith('유형자산 · ')||a.n==='감가상각누계액'],
   ap:['매입채무 (외상매입)',fsdA('부채|외상매입금')],stLoan:['단기차입금 (경리자료)',fsdA('부채|단기차입금')],dep:['예수금',fsdA('부채|예수금')],ssLiab:['미지급 사회보험료 (회사부담금)',fsdA('부채|미지급 사회보험료')],isnLiab:['미지급 급여세 (ISN)',fsdA('부채|미지급 급여세')],loans:['차입금 (차입금현황)',fsdA('부채|차입금')]};
 const FSD_M={rm:['원재료비',fsdA('제조원가|원·부재료 매입 (입고)'),null,'재고액은 재고조사 평가액이고, 아래 거래는 당기 매입분입니다',p=>{const m=mfgCalc(p);return [['기초원재료',m.begRM],['당기재료매입',m.purch],['기말원재료',-m.endRM],['원재료비',m.rm,1]]}],purch:['당기재료매입액',fsdA('제조원가|원·부재료 매입 (입고)')],
-  labor:['노무비',fsdA('제조원가|노무비 (급여)','제조원가|노무비','제조원가|법정복리비','제조원가|제수당')],wage:['급상여(제)',fsdA('제조원가|노무비 (급여)','제조원가|노무비')],social:['법정복리비(제)',fsdA('제조원가|법정복리비')],allow:['제수당(제)',fsdA('제조원가|제수당')],
-  overhead:['제조경비',a=>a.g==='제조원가'&&!['원·부재료 매입 (입고)','노무비 (급여)','노무비','법정복리비','제수당'].includes(a.n)],dep:['감가상각비(제)',fsdA('제조원가|감가상각비')],hq:['본사관리비 배부(제)',fsdA('제조원가|본사관리비 배부')]};
+  labor:['노무비',fsdA('제조원가|노무비 (급여)','제조원가|노무비','제조원가|제수당')],wage:['급상여(제)',fsdA('제조원가|노무비 (급여)','제조원가|노무비')],social:['복리후생비(제) · 회사부담 IMSS',fsdA('제조원가|복리후생비 (회사부담)')],allow:['제수당(제)',fsdA('제조원가|제수당')],
+  overhead:['제조경비',a=>a.g==='제조원가'&&!['원·부재료 매입 (입고)','노무비 (급여)','노무비','제수당'].includes(a.n)],dep:['감가상각비(제)',fsdA('제조원가|감가상각비')],hq:['본사관리비 배부(제)',fsdA('제조원가|본사관리비 배부')]};
 function fsdSpec(k){const [t,x]=[k.slice(0,k.indexOf(':')),k.slice(k.indexOf(':')+1)];if(t==='p')return FSD_PL[x];if(t==='b')return FSD_BS[x];if(t==='m')return FSD_M[x];if(t==='mx')return [x+'(제)',fsdA('제조원가|'+x)];return null}
 function fsdModal(k){const S=fsdSpec(k),P=fsPeriods();if(!S||!P.length)return '';const [title,af,ef,note,calc]=S,bs=k.startsWith('b:');
   const p={start:P[0].start,end:bs?minS(P[P.length-1].end,TODAY):P[P.length-1].end};const A=ledgerList(ledgerData(p)).filter(af);
@@ -2676,7 +2679,7 @@ function fsPage(){
     <div class="card"><header><h2>손익계산서</h2><span class="meta">${esc(P.map(p=>p.label).join(' · '))}${KW?` · 원화 환산 (${P.map((p,i)=>`${p.end.slice(0,4)}년 1 MXN = ${kr[i]}원${krwFix(p.end)?' 고정':''}`).filter((v,i,a)=>a.indexOf(v)===i).join(', ')})`:''}</span></header><div class="tw"><table class="stmt">
       ${head(P.map(p=>p.label),multi)}<tbody>
       ${plRow('매출액','sales','sub')}${plRow('매출원가 (제조원가명세서)','cogs','ind')}${plRow('매출총이익','gross','sub')}
-      ${plRow('판매비와관리비','sga','sub')}${plRow('급상여 (영업·관리 · 급여지급내역)','wage','ind')}${plRow('법정복리비 (IMSS·RCV·Infonavit·ISN)','social','ind')}${plRow('본사관리비 (판관 배부분)','hq','ind')}${plRow('제수당 (Aguinaldo·휴가수당·저축기금)','allow','ind')}${plRow('감가상각비 (차량·비품)','dep','ind')}${plRow('기타 판관비 (경리자료·외상매입)','other','ind')}${plRow('영업이익','op','sub')}
+      ${plRow('판매비와관리비','sga','sub')}${plRow('급상여 (영업·관리 · 급여지급내역)','wage','ind')}${plRow('복리후생비 · 회사부담 RCV(SAR)·Infonavit·ISN (전 부서)','social','ind')}${plRow('본사관리비 (판관 배부분)','hq','ind')}${plRow('제수당 (Aguinaldo·휴가수당·저축기금)','allow','ind')}${plRow('감가상각비 (차량·비품)','dep','ind')}${plRow('기타 판관비 (경리자료·외상매입)','other','ind')}${plRow('영업이익','op','sub')}
       ${plRow('금융수익','finInc','sub')}${plRow('이자수익 (경리자료)','intInc','ind')}${plRow('스크랩 판매 (외상매출)','scrap','ind')}${plRow('기타 영업외수익 (경리자료)','othInc','ind')}${plRow('외환차익 (US$ 외상 결제)','fxGain','ind')}${plRow('외화환산이익 (기말 환율 평가)','fxtGain','ind')}
       ${plRow('금융비용','finExp','sub')}
       ${plRow('이자비용 (차입금현황)','interest','ind')}${plRow('외환차손 (US$ 외상 결제)','fxLoss','ind')}${plRow('외화환산손실 (기말 환율 평가)','fxtLoss','ind')}${plRow('기타 영업외비용 (경리자료 · 송금수수료)','othExp','ind')}${plRow('법인세차감전이익','pre','sub')}${plRow('법인세비용 (ISR 30%, 법인세 화면)','tax','ind')}${plRow('당기순이익','ni','total')}</tbody></table></div></div>
@@ -4622,9 +4625,9 @@ function mfgPage(){
     ['Ⅰ. 원재료비 (원·부재료)',x=>x.rm,'sub',null,'m:rm'],
     ['기초원재료재고액',x=>x.begRM,'ind',d=>first(d).begRM],['당기재료매입액 (원/부자재 입고)',x=>x.purch,'ind',null,'m:purch'],['타계정대체',x=>x.transfer,'ind'],['기말원재료재고액',x=>x.endRM,'ind',d=>last(d).endRM],
     ['Ⅱ. 노무비',x=>x.labor,'sub',null,'m:labor'],
-    ['급상여(제) · 생산·품질·물류 급여지급내역',x=>x.wage,'ind',null,'m:wage'],['법정복리비(제) · IMSS·RCV·Infonavit·ISN',x=>x.social,'ind',null,'m:social'],['제수당(제) · Aguinaldo·휴가수당·저축기금',x=>x.allow,'ind',null,'m:allow'],['퇴직급여(제)',x=>x.retire,'ind'],
+    ['급상여(제) · 생산·품질·물류 급여지급내역',x=>x.wage,'ind',null,'m:wage'],['제수당(제) · Aguinaldo·휴가수당·저축기금',x=>x.allow,'ind',null,'m:allow'],['퇴직급여(제)',x=>x.retire,'ind'],
     ['Ⅲ. 제조경비',x=>x.overhead,'sub',null,'m:overhead'],
-    ['감가상각비(제) · 기계장치·공구기구·건물',x=>x.dep,'ind',null,'m:dep'],['본사관리비 배부(제)',x=>x.hq,'ind',null,'m:hq'],...MFG_EXP.map(a=>[a+'(제)',x=>x.ex[a],'ind',null,'mx:'+a]),
+    ['감가상각비(제) · 기계장치·공구기구·건물',x=>x.dep,'ind',null,'m:dep'],['복리후생비(제) · 회사부담 IMSS (전 부서)',x=>x.social,'ind',null,'m:social'],['본사관리비 배부(제)',x=>x.hq,'ind',null,'m:hq'],...MFG_EXP.map(a=>[a+'(제)',x=>x.ex[a],'ind',null,'mx:'+a]),
     ['Ⅳ. 당기총제조비용',x=>x.total,'total'],
     ['기초재공품재고액',x=>x.begWIP,'ind',d=>first(d).begWIP],['기말재공품재고액',x=>x.endWIP,'ind',d=>last(d).endWIP],
     ['Ⅴ. 당기제품제조원가',x=>x.cogm,'sub'],
@@ -6190,7 +6193,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261208-101518';let VER_NEW=false;
+const APP_VER='20261208-113346';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
