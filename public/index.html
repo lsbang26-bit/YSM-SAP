@@ -1595,11 +1595,11 @@ function income0(p){
   const sga=wage+social+allow+other+dep+hq, gross=sales-cogs, op=gross-sga;
   const intInc=sumBy(DB.cash.filter(r=>r.type==='입금'&&r.account==='이자수익'&&inP(r,p)),r=>mx(r,'amount')-ivaPart(r));
   // 경리자료 '영업외수익' 분류의 이자수익 외 계정 (외환차익·임대료수익·유형자산처분이익·잡이익)
-  const othInc=sumBy(DB.cash.filter(r=>r.type==='입금'&&r.cat==='영업외수익'&&r.account!=='이자수익'&&inP(r,p)),r=>mx(r,'amount')-ivaPart(r))+scrapInc(p);
+  const othInc=sumBy(DB.cash.filter(r=>r.type==='입금'&&r.cat==='영업외수익'&&r.account!=='이자수익'&&r.account!=='스크랩 판매'&&inP(r,p)),r=>mx(r,'amount')-ivaPart(r)), scrap=scrapInc(p)+sumBy(DB.cash.filter(r=>r.type==='입금'&&r.cat==='영업외수익'&&r.account==='스크랩 판매'&&inP(r,p)),r=>mx(r,'amount')-ivaPart(r));
   // 경리자료 '영업외비용' 분류 (이자비용 계정은 차입금현황에서 이미 계산하므로 중복되지 않게 제외)
   const othExp=sumBy(DB.cash.filter(r=>r.type==='출금'&&r.cat==='영업외비용'&&r.account!=='이자비용'&&inP(r,p)),r=>mx(r,'amount')-ivaPart(r))+sumBy(DB.ar.filter(r=>+r.fee>0&&inP({date:arFeeDate(r)},p)),M('fee'));
-  const X=fxRealized(p), V=fxReval(p), finInc=intInc+othInc+X.gain+V.gain, finExp=interest+othExp+X.loss+V.loss;
-  return {sales,cogs,gross,sga,wage,social,allow,other,dep,hq,op,intInc,othInc,othExp,fxGain:X.gain,fxtGain:V.gain,finInc,interest,fxLoss:X.loss,fxtLoss:V.loss,finExp,pre:op+finInc-finExp};
+  const X=fxRealized(p), V=fxReval(p), finInc=intInc+scrap+othInc+X.gain+V.gain, finExp=interest+othExp+X.loss+V.loss;
+  return {sales,cogs,gross,sga,wage,social,allow,other,dep,hq,op,intInc,scrap,othInc,othExp,fxGain:X.gain,fxtGain:V.gain,finInc,interest,fxLoss:X.loss,fxtLoss:V.loss,finExp,pre:op+finInc-finExp};
 }
 // IVA on a cash basis (LIVA art. 1-B, 5): output IVA when collected, input IVA when paid with a CFDI, plus IVA paid on Pedimentos
 function vatCalc(p){
@@ -2601,7 +2601,7 @@ const fsdA=(...ids)=>a=>ids.includes(a.id), fsdG=(g,ex=[])=>a=>a.g===g&&!ex.incl
 const FSD_PL={sales:['매출액',fsdA('매출|제품매출')],
   sga:['판매비와관리비',fsdG('판매비와관리비')],wage:['급상여 (영업·관리)',fsdA('판매비와관리비|급여')],social:['법정복리비 (영업·관리)',fsdA('판매비와관리비|법정복리비')],hq:['본사관리비 (판관 배부분)',fsdA('판매비와관리비|본사관리비 배부')],
   allow:['제수당 (영업·관리)',fsdA('판매비와관리비|제수당')],dep:['감가상각비 (판관)',fsdA('판매비와관리비|감가상각비')],other:['기타 판관비',fsdG('판매비와관리비',['급여','법정복리비','본사관리비 배부','제수당','감가상각비'])],
-  finInc:['금융수익',fsdG('영업외수익')],intInc:['이자수익',fsdA('영업외수익|이자수익')],othInc:['기타 영업외수익',a=>a.g==='영업외수익'&&a.n!=='이자수익'&&a.n!=='외화환산이익',e=>e.src!=='fs'],
+  finInc:['금융수익',fsdG('영업외수익')],intInc:['이자수익',fsdA('영업외수익|이자수익')],scrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매')],othInc:['기타 영업외수익',a=>a.g==='영업외수익'&&a.n!=='이자수익'&&a.n!=='외화환산이익'&&a.n!=='스크랩 판매',e=>e.src!=='fs'],
   fxGain:['외환차익 (US$ 외상 결제)',fsdA('영업외수익|외환차익'),e=>e.src==='fs'],fxtGain:['외화환산이익',fsdA('영업외수익|외화환산이익')],
   finExp:['금융비용',fsdG('영업외비용')],interest:['이자비용 (차입금현황)',fsdA('영업외비용|이자비용')],fxLoss:['외환차손 (US$ 외상 결제)',fsdA('영업외비용|외환차손'),e=>e.src==='fs'],fxtLoss:['외화환산손실',fsdA('영업외비용|외화환산손실')],
   othExp:['기타 영업외비용',a=>a.g==='영업외비용'&&a.n!=='이자비용'&&a.n!=='외화환산손실',e=>e.src!=='fs'],cogs:['매출원가',fsdG('제조원가'),null,'아래 거래는 당기 제조비용(재료 매입·노무비·제조경비)입니다. 재고 증감을 반영한 매출원가 계산은 다음과 같습니다',p=>{const m=mfgCalc(p);return [['기초원재료',m.begRM],['당기재료매입',m.purch],['기말원재료',-m.endRM],['노무비',m.labor],['제조경비',m.overhead],['기초제품',m.begFG],['기말제품',-m.endFG],['매출원가',m.cogs,1]]}]};
@@ -2677,7 +2677,7 @@ function fsPage(){
       ${head(P.map(p=>p.label),multi)}<tbody>
       ${plRow('매출액','sales','sub')}${plRow('매출원가 (제조원가명세서)','cogs','ind')}${plRow('매출총이익','gross','sub')}
       ${plRow('판매비와관리비','sga','sub')}${plRow('급상여 (영업·관리 · 급여지급내역)','wage','ind')}${plRow('법정복리비 (IMSS·RCV·Infonavit·ISN)','social','ind')}${plRow('본사관리비 (판관 배부분)','hq','ind')}${plRow('제수당 (Aguinaldo·휴가수당·저축기금)','allow','ind')}${plRow('감가상각비 (차량·비품)','dep','ind')}${plRow('기타 판관비 (경리자료·외상매입)','other','ind')}${plRow('영업이익','op','sub')}
-      ${plRow('금융수익','finInc','sub')}${plRow('이자수익 (경리자료)','intInc','ind')}${plRow('기타 영업외수익 (경리자료)','othInc','ind')}${plRow('외환차익 (US$ 외상 결제)','fxGain','ind')}${plRow('외화환산이익 (기말 환율 평가)','fxtGain','ind')}
+      ${plRow('금융수익','finInc','sub')}${plRow('이자수익 (경리자료)','intInc','ind')}${plRow('스크랩 판매 (외상매출)','scrap','ind')}${plRow('기타 영업외수익 (경리자료)','othInc','ind')}${plRow('외환차익 (US$ 외상 결제)','fxGain','ind')}${plRow('외화환산이익 (기말 환율 평가)','fxtGain','ind')}
       ${plRow('금융비용','finExp','sub')}
       ${plRow('이자비용 (차입금현황)','interest','ind')}${plRow('외환차손 (US$ 외상 결제)','fxLoss','ind')}${plRow('외화환산손실 (기말 환율 평가)','fxtLoss','ind')}${plRow('기타 영업외비용 (경리자료 · 송금수수료)','othExp','ind')}${plRow('법인세차감전이익','pre','sub')}${plRow('법인세비용 (ISR 30%, 법인세 화면)','tax','ind')}${plRow('당기순이익','ni','total')}</tbody></table></div></div>
     <div class="card"><header><h2>재무상태표</h2><span class="meta">각 기간 말일 기준 (진행 중인 기간은 오늘 기준)</span></header><div class="tw"><table class="stmt">
@@ -6190,7 +6190,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261208-095427';let VER_NEW=false;
+const APP_VER='20261208-100219';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
