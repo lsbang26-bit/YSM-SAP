@@ -1581,7 +1581,9 @@ function fxReval(p){
 }
 // 스크랩 판매 (영업외수익): 외상매출의 SCRAP Factura (부가세 제외) − 외상매입 '영업외수익' 분류 (스크랩 수거비 등)
 const isScrapAr=r=>/scrap|스크랩/i.test(String(r.item||'')+' '+(Array.isArray(r.lines)?r.lines.map(l=>(l.item||'')+' '+(l.itemEs||'')).join(' '):''));
-const scrapInc=p=>sumBy(DB.ar.filter(r=>isScrapAr(r)&&inP(r,p)),r=>{const A=mx(r,'amount'),t=ivaRt(r);return A-(t?A*t/(1+t):0)})-sumBy(DB.ap.filter(r=>r.cat==='영업외수익'&&!isAdv(r)&&inP(r,p)),expAmt);
+// 스크랩 Factura도 귀속월을 수동 지정(r.sym, 이월매출 화면·closing book)하면 그 달 말일 영업외수익으로 봄
+const scrapDate=r=>/^\d{4}-\d\d$/.test(r.sym||'')&&validD(r.date)&&r.sym<r.date.slice(0,7)?crYmEnd(r.sym):r.date;
+const scrapInc=p=>sumBy(DB.ar.filter(r=>isScrapAr(r)&&inP({date:scrapDate(r)},p)),r=>{const A=mx(r,'amount'),t=ivaRt(r);return A-(t?A*t/(1+t):0)})-sumBy(DB.ap.filter(r=>r.cat==='영업외수익'&&!isAdv(r)&&inP(r,p)),expAmt);
 function income(p){const ik=p.start+'|'+p.end;if(INCC.has(ik))return Object.assign({},INCC.get(ik));const o=income0(p);INCC.set(ik,o);return Object.assign({},o)}
 function income0(p){
   const sales=sumBy(DB.outbound.filter(r=>inP(r,p)),lineAmt)+crAccr(p);
@@ -1652,6 +1654,7 @@ function bsRecon(o,end){const O=addDs(OP_START(),-1);if(!(end>O))return o;if(RCC
   Object.keys(DB.ship||{}).forEach(ym=>{if(inp(crYmEnd(ym)))add('unbilled',crClose(ym).accMx)});
   const EV={ar:new Map(),ap:new Map()};
   DB.ar.forEach(r=>{if(inp(r.date)&&!isScrapAr(r)){const A=mx(r,'amount');add('unbilled',-(A-A*vR(cnTarget(r)||r)))}
+    if(isScrapAr(r)){const sd=scrapDate(r);if(sd!==r.date){const A=mx(r,'amount'),v=A-A*vR(r);if(inp(sd))add('unbilled',v);if(inp(r.date))add('unbilled',-v)}}
     const ev=settleEv(r,'received','ar');EV.ar.set(r.id,ev);ev.forEach(x=>{if((x.kind!=='cash'||!inp(x.cdate))&&inp(x.date)){const v=x.amt*rate(r.cur);add('unlinked',v-v*vR(r))}});
     if(+r.fee>0&&inp(arFeeDate(r)))add('vatClr',-mx(r,'fee')*vR(r))});
   // 외상매입: 외상매입금(대) + 부가세 대급금(차, CFDI 미지급분) + 비용(손익) 또는 대사 계정. 원천징수는 예수금 쪽(신고·문서)과 대사
@@ -2531,7 +2534,7 @@ function ledgerData(p){
     if(rest>0.005)post(acc('부채','외상매입금','cr'),r.date,rest,0,Object.assign({},o,{memo:(r.item||'')+' · 지급 처리분 (연계된 경리자료 없음)',ctr:'–',fc:''}))});
   DB.ar.forEach(r=>{if(!validD(r.date))return;const A0=mx(r,'amount'),o={src:'ar',rid:r.id,memo:r.item||'',party:r.customer||'',fc:fc(r,+r.amount||0)};
     post(acc('자산','외상매출금','dr'),r.date,A0,0,Object.assign({ctr:(isScrapAr(r)?'스크랩 판매':'매출')+'·부가세'+(r.folio?' (Factura '+r.folio+')':'')},o));
-    if(isScrapAr(r)&&inP(r,p)){const t=ivaRt(r);post(acc('영업외수익','스크랩 판매','cr'),r.date,0,A0-(t?A0*t/(1+t):0),Object.assign({ctr:'외상매출금'},o))}
+    if(isScrapAr(r)&&inP({date:scrapDate(r)},p)){const t=ivaRt(r);post(acc('영업외수익','스크랩 판매','cr'),scrapDate(r),0,A0-(t?A0*t/(1+t):0),Object.assign({ctr:'외상매출금'},o))}
     const rest=mx(r,'received')-sumBy(cashByLink(r.id).filter(c=>c.linkMod==='ar'),c=>mx(c,'amount'));
     if(rest>0.005)post(acc('자산','외상매출금','dr'),r.date,0,rest,Object.assign({},o,{memo:(r.item||'')+' · 수금 처리분 (연계된 경리자료 없음)',ctr:'–',fc:''}));
     if(+r.fee>0){const fd=arFeeDate(r),fv=mx(r,'fee'),fo=Object.assign({},o,{memo:(r.item||'')+' · 송금수수료(기타)',fc:fc(r,+r.fee)});post(acc('자산','외상매출금','dr'),fd,0,fv,Object.assign({ctr:'잡손실 (송금수수료)'},fo));if(inP({date:fd},p))post(acc('영업외비용','잡손실 (송금수수료)','dr'),fd,fv,0,Object.assign({ctr:'외상매출금'},fo))}});
@@ -6157,7 +6160,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261208-085822';let VER_NEW=false;
+const APP_VER='20261208-091728';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
