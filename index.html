@@ -6156,7 +6156,7 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(j&&!isX&&Array.isArray(j.taxdecl)){j.taxdecl.forEach(c=>{if(!c||!/^\d{4}-\d\d$/.test(c.ym||''))return;DB.taxdecl=Object.assign({},DB.taxdecl||{});DB.taxdecl[c.ym]=Object.assign({},DB.taxdecl[c.ym]||{},c);by.paytax=(by.paytax||0)+1;n++});TXC=null;j.rows=j.rows||{}}
       if(j&&!isX&&Array.isArray(j.finiq)){const F=Array.isArray(DB.finiq)?DB.finiq.slice():[];j.finiq.forEach(c=>{if(!c||!validD(c.date)||!(+c.perc>0))return;const k=String(c.no||c.name)+'|'+c.date,i=F.findIndex(x=>String(x.no||x.name)+'|'+x.date===k),v=Object.assign({id:i>=0?F[i].id:uid()},c,{dept:c.dept==='관리'?'관리':'생산'});if(i>=0)F[i]=v;else F.push(v);by.paytax=(by.paytax||0)+1;n++});DB.finiq=F;TXC=null;calcReset();j.rows=j.rows||{}}
       if(j&&!isX&&Array.isArray(j.cedula)){j.cedula.forEach(c=>{if(!c||!/^\d{4}-\d\d$/.test(c.ym||'')||!CED_IN[c.kind])return;DB.sscedula=Object.assign({},DB.sscedula||{},{[c.ym+'|'+c.kind]:c});by.paytax=(by.paytax||0)+1;n++});j.rows=j.rows||{}}
-      if(j&&!isX&&Array.isArray(j.shipClose)){SET().crCloseReq=uniq([...(SET().crCloseReq||[]),...j.shipClose.filter(x=>/^\d{4}-\d\d$/.test(x))]);n++;by.carry=(by.carry||0)+1;j.rows=j.rows||{}}
+      if(j&&!isX&&Array.isArray(j.shipReclose)){j.shipReclose.filter(x=>/^\d{4}-\d\d$/.test(x)).forEach(ym=>{const S=(DB.ship||{})[ym];if(S&&S.close)delete S.close;SET().crCloseReq=uniq([...(SET().crCloseReq||[]),ym])});n++;by.carry=(by.carry||0)+1;j.rows=j.rows||{}}if(j&&!isX&&Array.isArray(j.shipClose)){SET().crCloseReq=uniq([...(SET().crCloseReq||[]),...j.shipClose.filter(x=>/^\d{4}-\d\d$/.test(x))]);n++;by.carry=(by.carry||0)+1;j.rows=j.rows||{}}
       if(j&&!isX&&j.mgmt&&j.mgmt.ym){DB.mgmt=Object.assign({},DB.mgmt||{},{[j.mgmt.ym]:j.mgmt});UI.mgym=j.mgmt.ym;by.repm=(by.repm||0)+1;n++;j.rows=j.rows||{}}
       // closing book (경영회의자료 폴더 엑셀): 여러 달 경영실적 mgmts [{ym,...}], 월말 재고 장부 invBook {ym:{usd,mxn,moldMxn}}, 기초 시산표 opening {date,groups,othA,othL} (같은 달·같은 키는 새 자료로 바꿈)
       if(j&&!isX&&Array.isArray(j.mgmts)){const M=Object.assign({},DB.mgmt||{});j.mgmts.forEach(g=>{if(!g||!/^\d{4}-\d\d$/.test(g.ym||''))return;if(M[g.ym]&&!M[g.ym].hist&&g.hist)return;M[g.ym]=g;by.repm=(by.repm||0)+1;n++});DB.mgmt=M;j.rows=j.rows||{}}
@@ -6190,7 +6190,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261208-101041';let VER_NEW=false;
+const APP_VER='20261208-101119';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
