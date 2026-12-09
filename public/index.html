@@ -2639,8 +2639,8 @@ const FSD_BS={cashBal:['현금및현금성자산',a=>a.n.startsWith('보통예�
 const FSD_M={rm:['원재료비',fsdA('제조원가|원·부재료 매입 (입고)'),null,'재고액은 재고조사 평가액이고, 아래 거래는 당기 매입분입니다',p=>{const m=mfgCalc(p);return [['기초원재료',m.begRM],['당기재료매입',m.purch],['기말원재료',-m.endRM],['원재료비',m.rm,1]]}],purch:['당기재료매입액',fsdA('제조원가|원·부재료 매입 (입고)')],
   labor:['노무비',fsdA('제조원가|노무비 (급여)','제조원가|노무비','제조원가|제수당')],wage:['급상여(제)',fsdA('제조원가|노무비 (급여)','제조원가|노무비')],social:['복리후생비(제) · 회사부담금 (생산 부서)',fsdA('제조원가|복리후생비 (회사부담)')],allow:['제수당(제)',fsdA('제조원가|제수당')],
   overhead:['제조경비',a=>a.g==='제조원가'&&!['원·부재료 매입 (입고)','노무비 (급여)','노무비','제수당'].includes(a.n)],dep:['감가상각비(제)',fsdA('제조원가|감가상각비')],hq:['본사관리비 배부(제)',fsdA('제조원가|본사관리비 배부')]};
-function fsdSpec(k){const [t,x]=[k.slice(0,k.indexOf(':')),k.slice(k.indexOf(':')+1)];if(t==='p')return FSD_PL[x];if(t==='b')return FSD_BS[x];if(t==='m')return FSD_M[x];if(t==='mx')return [x+'(제)',fsdA('제조원가|'+x)];return null}
-function fsdModal(k){const S=fsdSpec(k),P=fsPeriods();if(!S||!P.length)return '';const [title,af,ef,note,calc]=S,bs=k.startsWith('b:');
+function fsdSpec(k){const [t,x]=[k.slice(0,k.indexOf(':')),k.slice(k.indexOf(':')+1)];if(t==='p')return FSD_PL[x];if(t==='b')return FSD_BS[x];if(t==='m')return FSD_M[x];if(t==='mx')return [x+'(제)',fsdA('제조원가|'+x)];if(t==='c')return CL_DET[x]||null;return null}
+function fsdModal(k,pp){const S=fsdSpec(k),P=pp?[pp]:fsPeriods();if(!S||!P.length)return '';const [title,af,ef,note,calc]=S,bs=k.startsWith('b:');
   const p={start:P[0].start,end:bs?minS(P[P.length-1].end,TODAY):P[P.length-1].end};const A=ledgerList(ledgerData(p)).filter(af);
   const sg=a=>e=>a.side==='dr'?e.dr-e.cr:e.cr-e.dr,E=[];A.forEach(a=>a.E.filter(e=>!ef||ef(e)).forEach(e=>E.push(Object.assign({acc:a.n,v:sg(a)(e)},e))));E.sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
   const sign=a=>(a.n==='감가상각누계액'?-1:1),open=sumBy(A,a=>a.open*sign(a)),tot=sumBy(A,a=>sumBy(a.E.filter(e=>!ef||ef(e)),sg(a))*sign(a)),multi=A.length>1;
@@ -4313,20 +4313,39 @@ function mgXls(){if(!window.XLSX){toast('엑셀 기능을 불러오지 못했습
    매출은 Factura 기준 + 월말 Factura 미발행 매출, 스크랩은 영업외수익(회사 기준), 클레임 NC는 매출 차감.
    재료비 = 원부재료(매입) + 외주가공비 + 기초재고 − 기말재고 (재고 = 원재료·사급 + 재공품 + 제품, 금형 제외). 매출총이익·영업이익·순이익은 재무제표(income)와 같음 */
 const CL_FIX=['임차료','보험료','세금과공과','통신비','지급수수료','수도광열비'];
-const CL_ROWS=[['sales',0,'Ⅰ. 매출액','profit'],['bscrap',1,'(스크랩)'],['tool',1,'(Tooling)'],['mat',0,'Ⅱ. 재료비'],['purch',1,'원부재료'],['out',1,'외주가공비'],['beg',1,'기초재고'],['end',1,'기말재고'],
+const CL_ROWS=[['sales',0,'Ⅰ. 매출액','profit'],['bscrap',1,'(스크랩)'],['mat',0,'Ⅱ. 재료비'],['purch',1,'원부재료'],['out',1,'외주가공비'],['beg',1,'기초재고'],['end',1,'기말재고'],
   ['labor',0,'Ⅲ. 노무비'],['reg',1,'정규직'],['svc',1,'용역비'],['ovh',0,'Ⅳ. 제조경비'],['dep',1,'감가상각비'],['pow',1,'전력비'],['sup',1,'소모품비'],['rep',1,'수선비'],['log',1,'물류비'],['fix',1,'기타경비(고정)'],['var',1,'기타경비(변동)'],
   ['gross',0,'Ⅴ. 매출총이익','profit'],['sga',0,'Ⅵ. 판관비'],['sw',1,'급여'],['slog',1,'물류비'],['sfix',1,'기타경비(고정)'],['svar',1,'기타경비(변동)'],['op',0,'Ⅶ. 영업이익','profit'],
   ['finInc',0,'Ⅷ. 영업외수익'],['scrap',1,'스크랩 판매'],['intInc',1,'이자수익'],['fxG',1,'외환차익·환산이익'],['othInc',1,'잡이익'],
   ['finExp',0,'Ⅸ. 영업외비용'],['interest',1,'이자비용'],['fxL',1,'외환차손·환산손실'],['othExp',1,'기타'],['net',0,'Ⅹ. 순이익 (법인세 전)','profit']];
+// 결산 항목 더블클릭 → 그 달(누계는 앱 계산 달 전체)의 계정원장 거래 팝업 (금액 MXN)
+const CL_N='금액은 MXN (원장 기준) · 결산 화면 원화 = MXN × 결산 환율',clMg=L=>a=>a.g==='제조원가'&&L.includes(a.n),clSg=L=>a=>a.g==='판매비와관리비'&&L.includes(a.n);
+const CL_LB=['노무비 (급여)','노무비','제수당','퇴직급여'];
+const CL_MX=['원·부재료 매입 (입고)',...CL_LB,'외주가공비','감가상각비','전력비','가스수도료','소모품비','수선비','운반비','본사관리비 배부',...CL_FIX],CL_SX=['급여','제수당','퇴직급여','운반비','감가상각비','본사관리비 배부',...CL_FIX];
+const clRm=p=>{const m=mfgCalc(p),I=income(p),o=(m.ex||{})['외주가공비']||0,mold=d=>{const b=invBookAt(d);return b?b.mold:0};
+  return [['기초재고 (금형 제외)',m.begRM+m.begWIP+m.begFG-mold(addDs(p.start,-1))],['원부재료 매입',m.purch],['외주가공비',o],['기말재고 (금형 제외)',-(m.endRM+m.endWIP+m.endFG-mold(p.end))],['재료비',I.cogs-m.labor-(m.overhead-o),1]]};
+const CL_DET={sales:['매출액',fsdA('매출|제품매출'),null,CL_N],bscrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매'),null,CL_N],
+  mat:['재료비',clMg(['원·부재료 매입 (입고)','외주가공비']),null,CL_N+' · 아래 거래는 매입·외주가공비이고, 재고는 재고조사 평가액이라 원장 거래가 없습니다',clRm],
+  purch:['원부재료',clMg(['원·부재료 매입 (입고)']),null,CL_N],out:['외주가공비',clMg(['외주가공비']),null,CL_N],
+  labor:['노무비',clMg(CL_LB),null,CL_N],reg:['노무비 (정규직)',clMg(CL_LB),null,CL_N],
+  ovh:['제조경비',a=>a.g==='제조원가'&&!['원·부재료 매입 (입고)','외주가공비',...CL_LB].includes(a.n),null,CL_N],
+  dep:['감가상각비 (제조)',clMg(['감가상각비']),null,CL_N],pow:['전력비',clMg(['전력비','가스수도료']),null,CL_N],sup:['소모품비',clMg(['소모품비']),null,CL_N],rep:['수선비',clMg(['수선비']),null,CL_N],log:['물류비 (제조)',clMg(['운반비']),null,CL_N],
+  fix:['기타경비 (고정, 제조)',clMg([...CL_FIX,'본사관리비 배부']),null,CL_N],var:['기타경비 (변동, 제조)',a=>a.g==='제조원가'&&!CL_MX.includes(a.n),null,CL_N],
+  sga:['판관비',a=>a.g==='판매비와관리비',null,CL_N],sw:['급여 (판관)',clSg(['급여','제수당','퇴직급여']),null,CL_N],slog:['물류비 (판관)',clSg(['운반비']),null,CL_N],
+  sfix:['기타경비 (고정, 판관)',clSg([...CL_FIX,'감가상각비','본사관리비 배부']),null,CL_N],svar:['기타경비 (변동, 판관)',a=>a.g==='판매비와관리비'&&!CL_SX.includes(a.n),null,CL_N],
+  finInc:['영업외수익',a=>a.g==='영업외수익',null,CL_N],scrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매'),null,CL_N],intInc:['이자수익',fsdA('영업외수익|이자수익'),null,CL_N],
+  fxG:['외환차익·환산이익',fsdA('영업외수익|외환차익','영업외수익|외화환산이익'),null,CL_N],othInc:['잡이익',a=>a.g==='영업외수익'&&!['이자수익','스크랩 판매','외환차익','외화환산이익'].includes(a.n),null,CL_N],
+  finExp:['영업외비용',a=>a.g==='영업외비용',null,CL_N],interest:['이자비용',fsdA('영업외비용|이자비용'),null,CL_N],fxL:['외환차손·환산손실',fsdA('영업외비용|외환차손','영업외비용|외화환산손실'),null,CL_N],
+  othExp:['기타 영업외비용',a=>a.g==='영업외비용'&&!['이자비용','외환차손','외화환산손실'].includes(a.n),null,CL_N]};
+function clDetOpen(v){const [k,ym]=v.split('|');let p;if(ym==='tot'){const D=clData(clYear()),S=D.M.filter(m=>m.on&&!m.hist);if(!S.length)return;p={start:S[0].ym+'-01',end:minS(period(S[S.length-1].ym+'-01','month').end,TODAY)}}
+  else{const q=period(ym+'-01','month');p={start:q.start,end:minS(q.end,TODAY)}}modal={type:'fsd',k:'c:'+k,p};renderModal()}
 const clYear=()=>/^\d{4}$/.test(String(UI.cly||''))?String(UI.cly):TODAY.slice(0,4);
 function clCalc(ym){const p=period(ym+'-01','month'),q={start:p.start,end:p.end<TODAY?p.end:TODAY};if(q.end<q.start)return null;
   const I=income(q),m=mfgCalc(q),e=a=>(m.ex||{})[a]||0,sx=a=>expBy('판관비용',a,q),sm=(f,L)=>L.reduce((s,a)=>s+f(a),0);
-  const arById=new Map(DB.ar.map(r=>[r.id,r])),tool=sumBy(OBS().filter(r=>{if(!inP(r,q))return false;const a=r.arId&&arById.get(r.arId);
-    return !!(a&&a.tool)||/tooling|금형|molde|investment/i.test([r.item,r.product,a&&a.item,a&&a.itemEs,a&&Array.isArray(a.lines)?a.lines.map(l=>(l.item||'')+' '+(l.itemEs||'')).join(' '):''].join(' '))}),lineAmt);
   const mold=d=>{const b=invBookAt(d);return b?b.mold:0},d0=addDs(p.start,-1);
   const out=e('외주가공비'),labor=m.labor,ovh=m.overhead-out,mat=I.cogs-labor-ovh,pow=e('전력비')+e('가스수도료'),fix=sm(e,CL_FIX)+(m.hq||0);
   const sw=I.wage+I.allow+sx('퇴직급여'),slog=sx('운반비'),sfix=sm(sx,CL_FIX)+I.dep+I.hq;
-  return {q,part:q.end<p.end,sales:I.sales,bscrap:I.scrap,tool,mat,purch:m.purch,out,beg:m.begRM+m.begWIP+m.begFG-mold(d0),end:m.endRM+m.endWIP+m.endFG-mold(q.end),
+  return {q,part:q.end<p.end,sales:I.sales,bscrap:I.scrap,mat,purch:m.purch,out,beg:m.begRM+m.begWIP+m.begFG-mold(d0),end:m.endRM+m.endWIP+m.endFG-mold(q.end),
     labor,reg:labor,svc:0,ovh,dep:m.dep,pow,sup:e('소모품비'),rep:e('수선비'),log:e('운반비'),fix,var:ovh-m.dep-pow-e('소모품비')-e('수선비')-e('운반비')-fix,
     gross:I.gross,sga:I.sga,sw,slog,sfix,svar:I.sga-sw-slog-sfix,op:I.op,
     finInc:I.finInc,scrap:I.scrap,intInc:I.intInc,fxG:I.fxGain+I.fxtGain,othInc:I.othInc,finExp:I.finExp,interest:I.interest,fxL:I.fxLoss+I.fxtLoss,othExp:I.othExp,net:I.pre}}
@@ -4343,7 +4362,7 @@ function clPage(){const D=clData(clYear()),S=D.M.filter(m=>m.on&&!m.hist),ks=[..
   return `<div class="content"><div class="card"><header><h2>${D.y}년 월간 결산</h2><span class="meta">단위 원 (KRW) · 1 MXN = ${ks.map(k=>nf0.format(k)).join(', ')||'–'}원 · 비율은 매출액 대비 · 매출: Factura + 월말 미발행 매출 · 스크랩은 영업외수익${Hm.length?` · ${Hm[0].lab}~${Hm[Hm.length-1].lab}은 closing book 값 (회사 보고자료, 매출에 스크랩 포함)`:''}${S.length?' · 앱 계산 달의 (스크랩)은 영업외수익에 들어간 금액 (매출 미포함)':''}${D.M.some(m=>!m.on)?` · ${+D.op.slice(5)}월 전 자료가 없는 달은 비움`:''}</span></header>
     <div class="tw frz mgfz"><table class="stmt mgt"><thead><tr><th rowspan="2">구분</th>${cols.map(m=>`<th class="n" colspan="2">${m.lab}${m.part?' (진행 중)':m.hist?' (book)':''}</th>`).join('')}</tr>
     <tr>${cols.map(()=>'<th class="n">금액</th><th class="n">비율</th>').join('')}</tr></thead><tbody>
-    ${CL_ROWS.map(([key,lv,lab,k])=>`<tr class="${lv?'ind':k==='profit'?'total':'sub'}"><td>${esc(lab)}</td>${cols.map(m=>m.on?`<td class="n">${clN(m.v[key])}</td><td class="n muted">${m.v[key]==null?'':mgP(m.v[key]/m.v.sales)}</td>`:'<td class="n">'+clN(null)+'</td><td></td>').join('')}</tr>`).join('')}
+    ${CL_ROWS.map(([key,lv,lab,k])=>`<tr class="${lv?'ind':k==='profit'?'total':'sub'}"><td>${esc(lab)}</td>${cols.map(m=>m.on?`<td class="n"${!m.hist&&CL_DET[key]?` data-cld="${key}|${m.tot?'tot':m.ym}" title="더블클릭: 원장 보기"`:''}>${clN(m.v[key])}</td><td class="n muted">${m.v[key]==null?'':mgP(m.v[key]/m.v.sales)}</td>`:'<td class="n">'+clN(null)+'</td><td></td>').join('')}</tr>`).join('')}
     </tbody></table></div></div></div>`}
 function clToolbar(){const y=clYear(),Y=[...new Set([TODAY.slice(0,4),OP_START().slice(0,4)])].sort().reverse();
   return `<div class="chips" role="group" aria-label="결산 연도"><label class="chip on" style="display:inline-flex;align-items:center;gap:6px">연도 <select data-clsel="1" aria-label="결산 연도 선택" style="font:inherit;border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer">${Y.map(k=>`<option value="${k}"${k===y?' selected':''} style="color:#1D2D3E">${k}년</option>`).join('')}</select></label></div>`}
@@ -5280,7 +5299,7 @@ function renderModal(){
         <p class="note" style="margin:0">확인하면 경리자료에 출금 전표 2건(퇴직급여, 미지급금 지급)이 생기고 상태가 "지급 완료"로 바뀝니다.</p></div>
       <footer><button type="button" class="btn" data-close="1">취소</button><button type="submit" class="btn primary">지급 확인</button></footer></form></div></div>`;return}
   if(modal&&modal.type==='arwk'){host.innerHTML=arWeekModal(modal.k);return}
-  if(modal&&modal.type==='fsd'){host.innerHTML=fsdModal(modal.k);return}
+  if(modal&&modal.type==='fsd'){host.innerHTML=fsdModal(modal.k,modal.p);return}
   if(modal&&modal.type==='fdx'){host.innerHTML=fdxModal();return}
   if(modal&&modal.type==='pedpay'){host.innerHTML=pedPayModal();return}
   if(modal&&modal.type==='vrpay'){host.innerHTML=vrPayModal();return}
@@ -6293,7 +6312,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261209-150317';let VER_NEW=false;
+const APP_VER='20261209-151602';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6556,6 +6575,7 @@ document.addEventListener('click',e=>{
   if(t.id==='burger'){$('#side').classList.add('open');$('#scrim').classList.add('open');return}
 });
 $('#scrim').addEventListener('click',closeSide);
+document.addEventListener('dblclick',e=>{const c=e.target.closest&&e.target.closest('td[data-cld]');if(c){e.preventDefault();clDetOpen(c.dataset.cld);return}});
 document.addEventListener('dblclick',e=>{const w=e.target.closest&&e.target.closest('[data-arwk]');if(w){e.preventDefault();modal={type:'arwk',k:w.dataset.arwk};renderModal()}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'){const w=e.target.closest&&e.target.closest('[data-arwk]');if(w){modal={type:'arwk',k:w.dataset.arwk};renderModal()}}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const sk=e.target.closest&&e.target.closest('[data-stkprod]');if(sk&&!modal){e.preventDefault();sk.click();return}const w=e.target.closest&&e.target.closest('[data-bktx]');if(w&&!modal){e.preventDefault();modal={type:'banktx',ty:w.dataset.bktx,d:w.dataset.bkd,bank:w.dataset.bkb||''};renderModal()}}});
