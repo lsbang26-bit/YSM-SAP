@@ -4625,9 +4625,13 @@ if(MODS[UI.mod]&&MODS[UI.mod].tab)UI.dtab=MODS[UI.mod].tab;
 if(!MODS[UI.mod]||MODS[UI.mod].hidden)UI.mod='dash-all';
 
 /* ---------- 제조원가 ---------- */
-function stmtTable(cols,data,rows,sumCol){
+// K = {cv(v,i), mo(v)}: 재무제표처럼 원화 환산 표시 (없으면 MXN 그대로)
+// 재무제표 화면의 MXN / 원화 ₩ 선택을 따름
+function fsConv(P){if(!UI.fsKrw)return null;const kr=P.map(p=>KRWM(p.end));return {cv:(v,i)=>v*kr[i],mo:v=>'₩'+nf0.format(Math.round(v))}}
+function fsUnitMeta(P){if(!UI.fsKrw)return ' · 단위 MXN';const kr=P.map(p=>KRWM(p.end));return ` · 원화 환산 (${P.map((p,i)=>`${p.end.slice(0,4)}년 1 MXN = ${kr[i]}원${krwFix(p.end)?' 고정':''}`).filter((v,i,a)=>a.indexOf(v)===i).join(', ')})`}
+function stmtTable(cols,data,rows,sumCol,K){const cv=K?K.cv:(v=>v),mo=K?K.mo:money;
   return `<div class="tw"><table class="stmt"><thead><tr><th>계정</th>${cols.map(c=>`<th class="n">${esc(c)}</th>`).join('')}${sumCol?'<th class="n sum">합계</th>':''}</tr></thead><tbody>
-    ${rows.map(([l,f,cls,sumF,dk])=>{const tv=sumF?sumF(data):sumBy(data,f);return `<tr class="${cls||''}${dk?' fsd':''}"${dk?` data-fsd="${dk}" title="눌러서 상세 내역 보기"`:''}><td>${l}</td>${data.map(x=>{const v=f(x);return `<td class="n${v<0?' neg':''}">${money(v)}</td>`}).join('')}${sumCol?`<td class="n sum${tv<0?' neg':''}">${money(tv)}</td>`:''}</tr>`}).join('')}
+    ${rows.map(([l,f,cls,sumF,dk])=>{const vs=data.map((x,i)=>cv(f(x),i));const tv=sumF?(data.length&&sumF(data)===f(data[0])?vs[0]:vs[vs.length-1]):vs.reduce((a,b)=>a+(+b||0),0);return `<tr class="${cls||''}${dk?' fsd':''}"${dk?` data-fsd="${dk}" title="눌러서 상세 내역 보기"`:''}><td>${l}</td>${vs.map(v=>`<td class="n${v<0?' neg':''}">${mo(v)}</td>`).join('')}${sumCol?`<td class="n sum${tv<0?' neg':''}">${mo(tv)}</td>`:''}</tr>`}).join('')}
     </tbody></table></div>`;
 }
 function mfgPage(){
@@ -4645,7 +4649,7 @@ function mfgPage(){
     ['기초제품·상품(금형)재고액',x=>x.begFG,'ind',d=>first(d).begFG],['기말제품·상품(금형)재고액',x=>x.endFG,'ind',d=>last(d).endFG],
     ['Ⅵ. 매출원가',x=>x.cogs,'total']];
   return `<div class="content">
-    <div class="card"><header><h2>제조원가명세서</h2><span class="meta">${esc(P.map(p=>p.label).join(' · '))}</span></header>${stmtTable(P.map(p=>p.label),D,rows,multi)}</div>
+    <div class="card"><header><h2>제조원가명세서</h2><span class="meta">${esc(P.map(p=>p.label).join(' · '))}${fsUnitMeta(P)}</span></header>${stmtTable(P.map(p=>p.label),D,rows,multi,fsConv(P))}</div>
     <div class="card"><div class="body" style="display:grid;gap:12px">
       <p class="note">기초·기말 원재료와 제품 재고액은 재고조사의 자산평가 금액(실단가 × 재고조사 수량, 조사 전이면 예상재고)입니다. 노무비는 생산·품질·물류 부서 직원의 일급과 Aguinaldo 등 적립액, 제조경비는 감가상각비와 분류가 "제조비용"인 외상매입·경리자료 금액입니다. 외상매입을 갚을 때는 경리자료 계정과목을 "외상매입금 지급"으로 골라야 비용이 두 번 잡히지 않습니다. 재공품 재고는 따로 관리하지 않아 0으로 둡니다. 이 매출원가가 재무제표의 매출원가로 들어갑니다.</p></div></div></div>`;
 }
@@ -6204,7 +6208,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261209-071830';let VER_NEW=false;
+const APP_VER='20261209-083039';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
