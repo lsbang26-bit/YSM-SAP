@@ -1776,7 +1776,7 @@ const kv=(l,v,s,tone,go)=>({l,v,s,tone,go});
 /* ---------- modules ---------- */
 const GROUPS=[
   {id:'dash',name:'대쉬보드',items:['dash-all']},
-  {id:'fin',name:'재무회계',items:['bank','cf','cash','fs','fscons','ledger','hq','ap','ar','assets','loans','stock','mfg','cost','ped','arap','tb','carry']},
+  {id:'fin',name:'재무회계',items:['bank','cf','cash','fs','fscons','ledger','hq','ap','ar','assets','loans','stock','cost','ped','arap','tb','carry']},
   {id:'rep',name:'보고자료',items:['repw','repfund','repm'],subs:[{id:'rep-w',name:'주간',items:['repw','repfund']},{id:'rep-m',name:'월간',items:['repm']}]},
   {id:'tax',name:'세금',items:['cit','vat','vatref']},
   {id:'in',name:'입고관리',items:['vendors','inbound']},
@@ -2694,6 +2694,7 @@ function fsPage(){
       ${plRow('금융수익','finInc','sub')}${plRow('이자수익 (경리자료)','intInc','ind')}${plRow('스크랩 판매 (외상매출)','scrap','ind')}${plRow('기타 영업외수익 (경리자료)','othInc','ind')}${plRow('외환차익 (US$ 외상 결제)','fxGain','ind')}${plRow('외화환산이익 (기말 환율 평가)','fxtGain','ind')}
       ${plRow('금융비용','finExp','sub')}
       ${plRow('이자비용 (차입금현황)','interest','ind')}${plRow('외환차손 (US$ 외상 결제)','fxLoss','ind')}${plRow('외화환산손실 (기말 환율 평가)','fxtLoss','ind')}${plRow('기타 영업외비용 (경리자료 · 송금수수료)','othExp','ind')}${plRow('법인세차감전이익','pre','sub')}${plRow('법인세비용 (ISR 30%, 법인세 화면)','tax','ind')}${plRow('당기순이익','ni','total')}</tbody></table></div></div>
+    ${mfgPage(true)}
     <div class="card"><header><h2>재무상태표</h2><span class="meta">각 기간 말일 기준 (진행 중인 기간은 오늘 기준)</span></header><div class="tw"><table class="stmt">
       ${head(P.map(p=>p.label+' 말'),false)}<tbody>
       ${bsRow('자산 총계','assets','sub')}${bsRow('현금및현금성자산','cashBal','ind')}${bsRow('매출채권 (외상매출)','ar','ind')}${bsRow(B.some(x=>x.othA!=null)||DB.invBook?'재고자산 (원재료·재공품·제품·금형, closing book)':'재고자산 (원·부자재·제품, 재고조사 평가)','inv','ind')}${bsRow('유형자산 장부가액','fixed','ind')}${bsRow('부가세 대급금 (미지급 매입분 IVA)','vatRec','ind')}${bsRow('미수금 (부가세 환급)','vatRef','ind')}${bsRow('선급금 (Factura 전 선지급 잔액)','prepaid','ind')}${opRow('기타 자산 (사용권자산·이연법인세·보증금 등, 시산표 고정)','othA')}${opRow('기초 잔액 조정 · 자산 (시산표 − 앱)','opAdjA')}${rcK.map(k=>rcRow(k,1)).join('')}
@@ -4622,6 +4623,7 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset||{};
   if(d.crkw!=null){const v=t.value.trim();SET().shipMap=Object.assign({},SET().shipMap||{});d.crkw.split('\u0001').forEach(n=>{SET().shipMap[n]=v});CRC=new Map();save();renderMain();return}
   if(d.crcust!=null){SET().crCust=Object.assign({},SET().crCust||{});if(t.value)SET().crCust[d.crcust]=t.value;else delete SET().crCust[d.crcust];CRC=new Map();save();renderMain();return}});
 if(MODS[UI.mod]&&MODS[UI.mod].tab)UI.dtab=MODS[UI.mod].tab;
+if(UI.mod==='mfg')UI.mod='fs';
 if(!MODS[UI.mod]||MODS[UI.mod].hidden)UI.mod='dash-all';
 
 /* ---------- 제조원가 ---------- */
@@ -4634,7 +4636,7 @@ function stmtTable(cols,data,rows,sumCol,K){const cv=K?K.cv:(v=>v),mo=K?K.mo:mon
     ${rows.map(([l,f,cls,sumF,dk])=>{const vs=data.map((x,i)=>cv(f(x),i));const tv=sumF?(data.length&&sumF(data)===f(data[0])?vs[0]:vs[vs.length-1]):vs.reduce((a,b)=>a+(+b||0),0);return `<tr class="${cls||''}${dk?' fsd':''}"${dk?` data-fsd="${dk}" title="눌러서 상세 내역 보기"`:''}><td>${l}</td>${vs.map(v=>`<td class="n${v<0?' neg':''}">${mo(v)}</td>`).join('')}${sumCol?`<td class="n sum${tv<0?' neg':''}">${mo(tv)}</td>`:''}</tr>`}).join('')}
     </tbody></table></div>`;
 }
-function mfgPage(){
+function mfgPage(cardOnly){
   const P=fsPeriods(), D=P.map(mfgCalc), multi=P.length>1, first=D=>D[0], last=D=>D[D.length-1];
   const rows=[
     ['Ⅰ. 원재료비 (원·부재료)',x=>x.rm,'sub',null,'m:rm'],
@@ -4648,8 +4650,10 @@ function mfgPage(){
     ['Ⅴ. 당기제품제조원가',x=>x.cogm,'sub'],
     ['기초제품·상품(금형)재고액',x=>x.begFG,'ind',d=>first(d).begFG],['기말제품·상품(금형)재고액',x=>x.endFG,'ind',d=>last(d).endFG],
     ['Ⅵ. 매출원가',x=>x.cogs,'total']];
+  const card=`<div class="card"><header><h2>제조원가명세서</h2><span class="meta">${esc(P.map(p=>p.label).join(' · '))}${fsUnitMeta(P)}</span></header>${stmtTable(P.map(p=>p.label),D,rows,multi,fsConv(P))}</div>`;
+  if(cardOnly)return card;
   return `<div class="content">
-    <div class="card"><header><h2>제조원가명세서</h2><span class="meta">${esc(P.map(p=>p.label).join(' · '))}${fsUnitMeta(P)}</span></header>${stmtTable(P.map(p=>p.label),D,rows,multi,fsConv(P))}</div>
+    ${card}
     <div class="card"><div class="body" style="display:grid;gap:12px">
       <p class="note">기초·기말 원재료와 제품 재고액은 재고조사의 자산평가 금액(실단가 × 재고조사 수량, 조사 전이면 예상재고)입니다. 노무비는 생산·품질·물류 부서 직원의 일급과 Aguinaldo 등 적립액, 제조경비는 감가상각비와 분류가 "제조비용"인 외상매입·경리자료 금액입니다. 외상매입을 갚을 때는 경리자료 계정과목을 "외상매입금 지급"으로 골라야 비용이 두 번 잡히지 않습니다. 재공품 재고는 따로 관리하지 않아 0으로 둡니다. 이 매출원가가 재무제표의 매출원가로 들어갑니다.</p></div></div></div>`;
 }
@@ -6208,7 +6212,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261209-083039';let VER_NEW=false;
+const APP_VER='20261209-092335';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
