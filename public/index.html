@@ -682,6 +682,10 @@ th[rowspan]{vertical-align:middle}
 table.mq{font-size:11.5px}
 table.mq th,table.mq td{padding:8px 10px}
 table.mq .stick{position:sticky;left:0;z-index:1;background:var(--surface);min-width:190px;max-width:240px;white-space:normal;box-shadow:1px 0 0 var(--line)}
+table.mq.mqc .stick{width:230px;min-width:230px;max-width:230px;box-shadow:none}
+table.mq .stick2{position:sticky;left:230px;z-index:1;background:var(--surface);width:140px;min-width:140px;max-width:140px;white-space:normal;box-shadow:1px 0 0 var(--line);text-align:left;color:var(--muted);font-size:12px}
+.tw.mqfz{max-height:calc(100vh - 190px)}.tw.mqfz thead th{background:var(--surface-2,var(--surface))}.tw.mqfz thead .stick,.tw.mqfz thead .stick2,.tw.mqfz tfoot .stick,.tw.mqfz tfoot .stick2{z-index:4}.tw.mqfz tfoot td{background:var(--surface)}
+.fcf{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 20px 12px}.fcf input{height:34px;border:1px solid var(--line-strong);border-radius:8px;padding:0 10px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;min-width:200px}.fcf input.on{border-color:var(--accent)}
 table.mq thead .stick,table.mq tfoot .stick{background:var(--surface-2)}
 table.mq .mq1{font-weight:600}
 .mq2{font-size:10.5px;color:var(--muted);font-weight:400}
@@ -3403,14 +3407,15 @@ function onHand(item,kind){
 const MQ_COLS=(()=>{const c=[];for(let q=0;q<4;q++){for(let i=0;i<3;i++)c.push({m:q*3+i});c.push({q})}c.push({y:1});return c})();
 const mqVal=(a,c)=>c.y?a.reduce((x,y)=>x+y,0):c.q!=null?a[c.q*3]+a[c.q*3+1]+a[c.q*3+2]:a[c.m];
 const zeros=()=>Array(12).fill(0);
-function mqGrid(rows,metrics,foot){
+function mqGrid(rows,metrics,foot,o){o=o||{};const cu=!!o.cust;
   const cls=c=>c.y?' ycol':c.q!=null?' qcol':(UI.fm.sel.includes(c.m+1)?' msel':'');
   const th=MQ_COLS.map(c=>`<th class="n${cls(c)}">${c.y?`${UI.fm.year} 합계`:c.q!=null?`${c.q+1}분기`:`${c.m+1}월`}</th>`).join('');
   const cell=(v,c)=>`<td class="n${cls(c)}">${metrics.map((mt,i)=>{const x=mqVal(v[mt.k],c);return `<div class="${i?'mq2':'mq1'}${!x?' dim':''}">${x?mt.fmt(x):'–'}</div>`}).join('')}</td>`;
   const tot={};metrics.forEach(mt=>tot[mt.k]=Array.from({length:12},(_,i)=>sumBy(rows,r=>r.v[mt.k][i])));
-  return `<div class="tw"><table class="mq"><thead><tr><th class="stick">항목</th>${th}</tr></thead><tbody>
-    ${rows.map(r=>`<tr><td class="stick">${r.head}</td>${MQ_COLS.map(c=>cell(r.v,c)).join('')}</tr>`).join('')}</tbody>
-    ${foot?`<tfoot><tr><td class="stick">합계</td>${MQ_COLS.map(c=>cell(tot,c)).join('')}</tr></tfoot>`:''}</table></div>`;
+  const cc=v=>cu?`<td class="stick2">${v}</td>`:'';
+  return `<div class="tw${o.frz?' frz mqfz':''}"><table class="mq${cu?' mqc':''}"><thead><tr><th class="stick">항목</th>${cu?'<th class="stick2">고객사</th>':''}${th}</tr></thead><tbody>
+    ${rows.map(r=>`<tr><td class="stick">${r.head}</td>${cc(r.cust!=null?esc(r.cust):'')}${MQ_COLS.map(c=>cell(r.v,c)).join('')}</tr>`).join('')}</tbody>
+    ${foot?`<tfoot><tr><td class="stick">합계</td>${cc('')}${MQ_COLS.map(c=>cell(tot,c)).join('')}</tr></tfoot>`:''}</table></div>`;
 }
 const viewSeg=(key,opts)=>`<div class="seg" role="group" aria-label="표시 항목" style="margin-left:auto">${opts.map(([v,l])=>`<button data-mqv="${key}:${v}" class="${(UI.mq[key]||opts[0][0])===v?'on':''}">${l}</button>`).join('')}</div>`;
 const legend=(a,b)=>`<span class="mqleg"><b>${a}</b>${b?` · <span>${b}</span>`:''}</span>`;
@@ -3427,13 +3432,16 @@ function forecastPage(p){
   const y=UI.fm.year, R=fcYear(y), v=UI.mq.fc||'both';
   const M={both:[{k:'q',fmt:qfmt},{k:'a',fmt:mfmt}],qty:[{k:'q',fmt:qfmt}],amt:[{k:'a',fmt:mfmt}],act:[{k:'q',fmt:qfmt},{k:'act',fmt:qfmt}]}[v];
   const lg={both:legend('수량 (EA)','예상매출'),qty:legend('수량 (EA)'),amt:legend('예상매출'),act:legend('예상 수량','실제 출고')}[v];
-  const rows=R.map(r=>({head:`<b>${esc(r.p)}</b><div class="mq2">${esc(r.c)}</div>`,v:r}));
-  const byP={};R.forEach(r=>{const o=byP[r.p]||(byP[r.p]={q:zeros(),a:zeros(),act:zeros()});['q','a','act'].forEach(k=>r[k].forEach((x,i)=>o[k][i]+=x))});
+  const fc_=UI.mq.fcC||'',fq_=(UI.mq.fcQ||'').trim().toLowerCase(),RF=R.filter(r=>(!fc_||r.c===fc_)&&(!fq_||(r.p+' '+r.c).toLowerCase().includes(fq_)));
+  const rows=RF.map(r=>({head:`<b>${esc(r.p)}</b>`,cust:r.c,v:r}));
+  const custs=uniq(R.map(r=>r.c)).sort((a,b)=>a.localeCompare(b));
+  const fbar=`<div class="fcf" role="group" aria-label="Forecast 필터"><input type="search" list="fc-custs" data-fcf="fcC" class="${fc_?'on':''}" value="${esc(fc_)}" placeholder="고객사 전체 (검색)" aria-label="고객사" autocomplete="off"><datalist id="fc-custs">${custs.map(c=>`<option value="${esc(c)}">`).join('')}</datalist><input type="search" data-fcf="fcQ" class="${fq_?'on':''}" value="${esc(UI.mq.fcQ||'')}" placeholder="품목 검색" aria-label="품목 검색"><span class="meta">${RF.length} / ${R.length}개 품목</span></div>`;
+  const byP={};RF.forEach(r=>{const o=byP[r.p]||(byP[r.p]={q:zeros(),a:zeros(),act:zeros()});['q','a','act'].forEach(k=>r[k].forEach((x,i)=>o[k][i]+=x))});
   const prow=Object.keys(byP).sort().map(k=>({head:`<b>${esc(k)}</b>`,v:byP[k]}));
   return `<div class="content">
     <div class="card"><header><h2>월별 Forecast</h2><span class="monthbadge">${y}년</span>${lg}${viewSeg('fc',[['both','수량+예상매출'],['qty','수량'],['amt','예상매출'],['act','예상 vs 실제']])}</header>
-      ${R.length?mqGrid(rows,M,1):`<div class="empty">${y}년 Forecast가 없습니다. 아래에서 등록하거나 엑셀로 일괄등록하세요.</div>`}</div>
-    ${prow.length?`<div class="card"><header><h2>품목별 합계</h2><span class="monthbadge">${y}년</span></header>${mqGrid(prow,M,1)}</div>`:''}
+      ${R.length?fbar+(RF.length?mqGrid(rows,M,1,{cust:1,frz:1}):'<div class="empty">필터에 맞는 품목이 없습니다.</div>'):`<div class="empty">${y}년 Forecast가 없습니다. 아래에서 등록하거나 엑셀로 일괄등록하세요.</div>`}</div>
+    ${prow.length?`<div class="card"><header><h2>품목별 합계</h2><span class="monthbadge">${y}년</span></header>${mqGrid(prow,M,1,{frz:1})}</div>`:''}
     ${registerCard('forecast',p,'Forecast 등록')}
     ${tableCard(MODS.forecast,p,'forecast','상세 내역 · 수정')}</div>`;
 }
@@ -3553,6 +3561,8 @@ function xfSync(F,src){const B=F&&F.querySelector('[data-xfer]');if(!B)return;co
   B.querySelector('[data-xfcur]').textContent=`(${tc==='USD'?'US$':'MXN'})`;B.querySelector('[data-xfnote]').textContent=opts.length?`${T.value}에 ${tc==='USD'?'US$':'MXN'} ${nf2.format(pnum(A.value)||0)} 입금 전표가 자동으로 만들어집니다`:'받을 계좌가 없습니다. 설정에서 계좌를 추가해 주세요'}
 document.addEventListener('change',e=>{const t=e.target,F=t.form;if(!F||!(F.dataset.reg||F.dataset.edit)||!['date','cur'].includes(t.name))return;const fx=F.querySelector('[name="fx"]'),c=F.querySelector('[name="cur"]'),d=F.querySelector('[name="date"]');if(!fx||!c||c.value!=='USD'||!d)return;const v=fxDay(d.value);if(v&&(!fx.value||fx.dataset.auto==='1')){fx.value=v;fx.dataset.auto='1'}});
 document.addEventListener('input',e=>{const t=e.target;if(t.name==='fx'&&t.dataset)delete t.dataset.auto});
+// Forecast 고객사·품목 필터: 입력을 멈추면 다시 그리고 커서 위치를 되살림
+let FCF_T=null;document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||!t.dataset.fcf)return;const k=t.dataset.fcf;clearTimeout(FCF_T);FCF_T=setTimeout(()=>{let v=t.value;if(k==='fcC'&&v&&!document.querySelector(`#fc-custs option[value="${CSS.escape(v)}"]`)){const L=[...document.querySelectorAll('#fc-custs option')].map(o=>o.value).filter(x=>x.toLowerCase().includes(v.toLowerCase()));if(L.length!==1&&v.trim()){return}v=L[0]||''}UI.mq[k]=v;saveUI();const pos=t.selectionStart;renderMain();const n=document.querySelector(`[data-fcf="${k}"]`);if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}}},k==='fcC'?150:300)});
 // 지급 완료 창: 같은 공급사·통화의 선급금 잔액을 이 Factura에 적용
 function advBox(r,bal){const cur=r.cur||'MXN',A=DB.ap.filter(a=>isAdv(a)&&a.id!==r.id&&normName(a.vendor||'')===normName(r.vendor||'')&&(a.cur||'MXN')===cur&&advLeft(a)>0.004),U=r.advUse||[];
   if(!A.length&&!U.length)return '';
@@ -6224,7 +6234,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261209-093507';let VER_NEW=false;
+const APP_VER='20261209-095206';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
