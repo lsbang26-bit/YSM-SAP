@@ -1299,7 +1299,7 @@ function syncFromAR(D){
 function save(){VCACHE.clear();calcReset();syncLinkedCash(DB);LS.set('ysm-sap-saved-at',Date.now());bkQueue();syncFromAR(DB);if(BANKS().length)DB.cash.forEach(r=>{if(!r.bank)r.bank=bankFor(r.cur)});if(LS.set(KEY,DB))savedAt=new Date();const el=$('#saved');if(el)el.textContent=savedText()}
 // 글씨·숫자 크기 (업무 화면과 팝업 전체 배율, 70% ~ 160%)
 const zmV=()=>{const v=+UI.zm;return v>=0.7&&v<=1.6?v:1};function zmApply(){document.documentElement.style.setProperty('--zm',zmV())}
-function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,tb:UI.tb,cr:UI.cr,srt:UI.srt,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,rng:UI.rng,obk:UI.obk,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs})}
+function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,tb:UI.tb,cr:UI.cr,srt:UI.srt,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,rng:UI.rng,obk:UI.obk,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs,cly:UI.cly})}
 const savedText=()=>savedAt?`저장됨 ${pad(savedAt.getHours())}:${pad(savedAt.getMinutes())}`:'이 브라우저에 자동 저장';
 
 /* ---------- domain calcs (all return MXN) ---------- */
@@ -1792,7 +1792,7 @@ const kv=(l,v,s,tone,go)=>({l,v,s,tone,go});
 const GROUPS=[
   {id:'dash',name:'대쉬보드',items:['dash-all']},
   {id:'fin',name:'재무회계',items:['bank','cf','cash','fs','fscons','ledger','hq','ap','ar','assets','loans','stock','cost','ped','arap','tb','carry']},
-  {id:'rep',name:'보고자료',items:['repw','repfund','repm'],subs:[{id:'rep-w',name:'주간',items:['repw','repfund']},{id:'rep-m',name:'월간',items:['repm']}]},
+  {id:'rep',name:'보고자료',items:['repw','repfund','repm','repcl'],subs:[{id:'rep-w',name:'주간',items:['repw','repfund']},{id:'rep-m',name:'월간',items:['repm','repcl']}]},
   {id:'tax',name:'세금',items:['cit','vat','vatref']},
   {id:'in',name:'입고관리',items:['vendors','inbound']},
   {id:'prod',name:'생산관리',items:['production']},
@@ -2299,7 +2299,7 @@ function headerHTML(id,m,p){
         ${id==='bank'?`<button class="btn primary" data-bankopenm="1">기초시재 입력</button>`:''}
         ${id==='ap'?`<button class="btn primary" data-cfdi="1">⇪ Factura 등록 (PDF · XML)</button>`:''}
         ${impOf(id)&&id!=='ap'?`<button class="btn primary" data-import="${impOf(id)}">⇪ 엑셀 일괄등록</button>`:''}
-        ${g.id!=='dash'&&g.id!=='rep'?`<button class="btn" data-go="dash-${g.id}">▦ 대쉬보드</button>`:''}${g.id==='rep'?`<button class="btn" data-repxls="${id==='repm'?'month':'week'}">⇩ 엑셀 내려받기</button>`:''}
+        ${g.id!=='dash'&&g.id!=='rep'?`<button class="btn" data-go="dash-${g.id}">▦ 대쉬보드</button>`:''}${g.id==='rep'?`<button class="btn" data-repxls="${id==='repm'?'month':id==='repcl'?'close':'week'}">⇩ 엑셀 내려받기</button>`:''}
         <span class="zmctl" role="group" aria-label="글씨 크기"><button type="button" data-zm="-1" title="글씨·숫자 작게" aria-label="글씨 작게">가−</button><button type="button" class="zv" data-zm="0" title="기본 크기(100%)로">${Math.round(zmV()*100)}%</button><button type="button" data-zm="1" title="글씨·숫자 크게" aria-label="글씨 크게">가+</button></span>
         <button class="btn" data-layedit="1" title="항목 위치와 글씨를 바꿉니다">✎ 화면 편집</button>
       </div></div>
@@ -4308,10 +4308,66 @@ function mgXls(){if(!window.XLSX){toast('엑셀 기능을 불러오지 못했습
   if(G.hc){const H=G.hc,L=hcYms(G.ym||mgYm(),H.m),D=L.map(([y])=>y>=HC_FROM?hcDetail(y):null),v=L.map(([,,x],i)=>D[i]?D[i].tot.cur:x);aoa.push([],['인원현황'],['구분','',...L.map(x=>x[1]),'평균']);
     [...HC_T.map(t=>t[0]),'합계'].forEach(g=>[['prev','전월'],['in','입사'],['out','퇴사'],['cur','현원']].forEach(([k,lab],j)=>aoa.push([j?'':g,lab,...L.map((x,i)=>D[i]?D[i].rows[g][k]:g==='합계'&&k==='cur'?x[2]:''),g==='합계'&&k==='cur'?(D.some(x=>x)||H.avg==null?Math.round(v.reduce((s,x)=>s+x,0)/v.length):H.avg):''])))}
   try{const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=[{wch:18}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'경영회의 '+y);XLSX.writeFile(wb,`경영실적보고_YSM_${y}.xlsx`)}catch(e){toast('엑셀 파일을 만들지 못했습니다')}}
+/* ---------- 월간 결산: closing book 'report KRW' 양식 (사용자 2026-12-09) ----------
+   앱 자료로 월별 손익을 closing book 결산 양식 순서로 보여줌. 원화 = MXN × 결산 환율(설정 krwFix, 2026년 1 MXN = 78원).
+   매출은 Factura 기준 + 월말 Factura 미발행 매출, 스크랩은 영업외수익(회사 기준), 클레임 NC는 매출 차감.
+   재료비 = 원부재료(매입) + 외주가공비 + 기초재고 − 기말재고 (재고 = 원재료·사급 + 재공품 + 제품, 금형 제외). 매출총이익·영업이익·순이익은 재무제표(income)와 같음 */
+const CL_FIX=['임차료','보험료','세금과공과','통신비','지급수수료','수도광열비'];
+const CL_ROWS=[['sales',0,'Ⅰ. 매출액','profit'],['tool',1,'(Tooling)'],['mat',0,'Ⅱ. 재료비'],['purch',1,'원부재료'],['out',1,'외주가공비'],['beg',1,'기초재고'],['end',1,'기말재고'],
+  ['labor',0,'Ⅲ. 노무비'],['reg',1,'정규직'],['svc',1,'용역비'],['ovh',0,'Ⅳ. 제조경비'],['dep',1,'감가상각비'],['pow',1,'전력비'],['sup',1,'소모품비'],['rep',1,'수선비'],['log',1,'물류비'],['fix',1,'기타경비(고정)'],['var',1,'기타경비(변동)'],
+  ['gross',0,'Ⅴ. 매출총이익','profit'],['sga',0,'Ⅵ. 판관비'],['sw',1,'급여'],['slog',1,'물류비'],['sfix',1,'기타경비(고정)'],['svar',1,'기타경비(변동)'],['op',0,'Ⅶ. 영업이익','profit'],
+  ['finInc',0,'Ⅷ. 영업외수익'],['scrap',1,'스크랩 판매'],['intInc',1,'이자수익'],['fxG',1,'외환차익·환산이익'],['othInc',1,'잡이익'],
+  ['finExp',0,'Ⅸ. 영업외비용'],['interest',1,'이자비용'],['fxL',1,'외환차손·환산손실'],['othExp',1,'기타'],['net',0,'Ⅹ. 순이익 (법인세 전)','profit']];
+const clYear=()=>/^\d{4}$/.test(String(UI.cly||''))?String(UI.cly):TODAY.slice(0,4);
+function clCalc(ym){const p=period(ym+'-01','month'),q={start:p.start,end:p.end<TODAY?p.end:TODAY};if(q.end<q.start)return null;
+  const I=income(q),m=mfgCalc(q),e=a=>(m.ex||{})[a]||0,sx=a=>expBy('판관비용',a,q),sm=(f,L)=>L.reduce((s,a)=>s+f(a),0);
+  const arById=new Map(DB.ar.map(r=>[r.id,r])),tool=sumBy(OBS().filter(r=>{if(!inP(r,q))return false;const a=r.arId&&arById.get(r.arId);
+    return !!(a&&a.tool)||/tooling|금형|molde|investment/i.test([r.item,r.product,a&&a.item,a&&a.itemEs,a&&Array.isArray(a.lines)?a.lines.map(l=>(l.item||'')+' '+(l.itemEs||'')).join(' '):''].join(' '))}),lineAmt);
+  const mold=d=>{const b=invBookAt(d);return b?b.mold:0},d0=addDs(p.start,-1);
+  const out=e('외주가공비'),labor=m.labor,ovh=m.overhead-out,mat=I.cogs-labor-ovh,pow=e('전력비')+e('가스수도료'),fix=sm(e,CL_FIX)+(m.hq||0);
+  const sw=I.wage+I.allow+sx('퇴직급여'),slog=sx('운반비'),sfix=sm(sx,CL_FIX)+I.dep+I.hq;
+  return {q,part:q.end<p.end,sales:I.sales,tool,mat,purch:m.purch,out,beg:m.begRM+m.begWIP+m.begFG-mold(d0),end:m.endRM+m.endWIP+m.endFG-mold(q.end),
+    labor,reg:labor,svc:0,ovh,dep:m.dep,pow,sup:e('소모품비'),rep:e('수선비'),log:e('운반비'),fix,var:ovh-m.dep-pow-e('소모품비')-e('수선비')-e('운반비')-fix,
+    gross:I.gross,sga:I.sga,sw,slog,sfix,svar:I.sga-sw-slog-sfix,op:I.op,
+    finInc:I.finInc,scrap:I.scrap,intInc:I.intInc,fxG:I.fxGain+I.fxtGain,othInc:I.othInc,finExp:I.finExp,interest:I.interest,fxL:I.fxLoss+I.fxtLoss,othExp:I.othExp,net:I.pre}}
+// 선택 연도의 달별 결산 (원화). 운영 시작 전 달은 앱 자료가 없어 비워 둠
+function clData(y){const op=OP_START().slice(0,7),now=TODAY.slice(0,7),M=[];
+  for(let i=1;i<=12;i++){const ym=y+'-'+pad(i);if(ym>now)break;const on=ym>=op,c=on?clCalc(ym):null,k=c?KRWM(c.q.end):0;
+    M.push({ym,lab:i+'월',on:!!c,part:c&&c.part,k,v:c?Object.fromEntries(CL_ROWS.map(([key])=>[key,(c[key]||0)*k])):null})}
+  const S=M.filter(m=>m.on),tot=S.length?Object.fromEntries(CL_ROWS.map(([key])=>[key,key==='beg'?S[0].v.beg:key==='end'?S[S.length-1].v.end:sumBy(S,m=>m.v[key])])):null;
+  return {y,M,tot,op}}
+const clN=v=>v==null?'<span class="muted">–</span>':`<span class="${v<0?'neg':''}">${nf0.format(Math.round(v))}</span>`;
+function clPage(){const D=clData(clYear()),S=D.M.filter(m=>m.on),ks=[...new Set(S.map(m=>m.k))];
+  const cols=D.M.concat(D.tot?[{lab:'누계',on:true,v:D.tot,tot:1}]:[]);
+  return `<div class="content"><div class="card"><header><h2>${D.y}년 월간 결산</h2><span class="meta">단위 원 (KRW) · 1 MXN = ${ks.map(k=>nf0.format(k)).join(', ')||'–'}원 · 비율은 매출액 대비 · 매출: Factura + 월말 미발행 매출 · 스크랩은 영업외수익${D.M.some(m=>!m.on)?` · ${+D.op.slice(5)}월 전은 앱 운영 전이라 비움`:''}</span></header>
+    <div class="tw frz mgfz"><table class="stmt mgt"><thead><tr><th rowspan="2">구분</th>${cols.map(m=>`<th class="n" colspan="2">${m.lab}${m.part?' (진행 중)':''}</th>`).join('')}</tr>
+    <tr>${cols.map(()=>'<th class="n">금액</th><th class="n">비율</th>').join('')}</tr></thead><tbody>
+    ${CL_ROWS.map(([key,lv,lab,k])=>`<tr class="${lv?'ind':k==='profit'?'total':'sub'}"><td>${esc(lab)}</td>${cols.map(m=>m.on?`<td class="n">${clN(m.v[key])}</td><td class="n muted">${mgP(m.v[key]/m.v.sales)}</td>`:'<td class="n">'+clN(null)+'</td><td></td>').join('')}</tr>`).join('')}
+    </tbody></table></div></div></div>`}
+function clToolbar(){const y=clYear(),Y=[...new Set([TODAY.slice(0,4),OP_START().slice(0,4)])].sort().reverse();
+  return `<div class="chips" role="group" aria-label="결산 연도"><label class="chip on" style="display:inline-flex;align-items:center;gap:6px">연도 <select data-clsel="1" aria-label="결산 연도 선택" style="font:inherit;border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer">${Y.map(k=>`<option value="${k}"${k===y?' selected':''} style="color:#1D2D3E">${k}년</option>`).join('')}</select></label></div>`}
+// 엑셀: closing book 'report KRW' 배치 (구분 2칸 + 달마다 금액·비율 + 누계), 맑은 고딕 9
+async function clXls(){const L=await xlsStyleLib()||window.XLSX;if(!L){toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');return}
+  const D=clData(clYear()),cols=D.M.filter(m=>m.on).concat(D.tot?[{lab:'누계',on:true,v:D.tot}]:[]);if(!cols.length){toast('결산 자료가 없습니다');return}
+  const ks=[...new Set(D.M.filter(m=>m.on).map(m=>m.k))];
+  const aoa=[[`YSM ${D.y}년 월간 결산 (앱 자료)`],['(unit KRW)','1 MXN = '+ks.join(', ')+'원 · 매출: Factura + 월말 미발행 매출 · 스크랩: 영업외수익 · 출력일 '+TODAY],[],
+    ['구분','',...cols.flatMap(m=>[m.lab+(m.part?' (진행 중)':''),''])],['','',...cols.flatMap(()=>['금액','비율'])],
+    ...CL_ROWS.map(([key,lv,lab])=>[lv?'':lab,lv?lab:'',...cols.flatMap(m=>[Math.round(m.v[key]),m.v.sales?m.v[key]/m.v.sales:0])])];
+  const ws=L.utils.aoa_to_sheet(aoa),F={name:'맑은 고딕',sz:9},bd={style:'thin',color:{rgb:'D0D5DD'}},B={top:bd,bottom:bd,left:bd,right:bd},rg=L.utils.decode_range(ws['!ref']);
+  ws['!merges']=[{s:{r:3,c:0},e:{r:4,c:1}},...cols.map((m,i)=>({s:{r:3,c:2+i*2},e:{r:3,c:3+i*2}}))];
+  ws['!cols']=[{wch:16},{wch:16},...cols.flatMap(()=>[{wch:15},{wch:7}])];
+  for(let R=0;R<=rg.e.r;R++)for(let C=0;C<=rg.e.c;C++){const a=L.utils.encode_cell({r:R,c:C});if(R<3){if(ws[a])ws[a].s={font:Object.assign({},F,R===0?{bold:true}:{})};continue}
+    const cl=ws[a]||(ws[a]={t:'s',v:''}),head=R<5,row=CL_ROWS[R-5],tot=row&&row[3]==='profit',top=row&&!row[1];
+    cl.s={font:Object.assign({},F,head||top?{bold:true}:{}),border:B,alignment:{vertical:'center',horizontal:head?'center':cl.t==='n'?'right':'left'}};
+    if(head)cl.s.fill={fgColor:{rgb:'EEF1F5'}};else if(tot)cl.s.fill={fgColor:{rgb:'F7F8FA'}};
+    if(cl.t==='n'&&!head){cl.z=(C-2)%2?'0.0%':'#,##0;[Red]-#,##0'}}
+  try{const wb=L.utils.book_new();L.utils.book_append_sheet(wb,ws,'report KRW');L.writeFile(wb,`월간결산_YSM_${D.y}.xlsx`)}catch(e){toast('엑셀 파일을 만들지 못했습니다')}}
 Object.assign(MODS,{
   repw:{name:'주간보고자료',desc:'선택한 주(월~일)의 매출·손익·현금·채권채무·생산을 전주와 비교한 주간 보고서',page:()=>repPage('week'),toolbar:()=>repToolbar('week')},
   repfund:{name:'자금보고',desc:'선택한 주의 계좌별 자금 현황(전주 잔고·입금·출금·잔고)과 고객사별 입금 예상',page:()=>{const p=period(repAnchor('week'),'week');return `<div class="content">${fundCard(p)}${repArCard(p)}</div>`},toolbar:()=>repToolbar('week')},
-  repm:{name:'경영실적',desc:'월별 경영실적 (YSM): 경영회의자료가 있는 달은 그 자료, 없는 달은 앱 자료로 손익현황·주요사항·월별 추이·재고·인원',page:()=>mgPage(),toolbar:()=>mgToolbar()},});
+  repm:{name:'경영실적',desc:'월별 경영실적 (YSM): 경영회의자료가 있는 달은 그 자료, 없는 달은 앱 자료로 손익현황·주요사항·월별 추이·재고·인원',page:()=>mgPage(),toolbar:()=>mgToolbar()},
+  repcl:{name:'결산',desc:'월별 결산 손익 (closing book 양식, 원화): 매출·재료비·노무비·제조경비·판관비·영업외손익을 앱 자료로 계산',page:()=>clPage(),toolbar:()=>clToolbar()},});
+
 /* ---------- AR/AP: 기간별 외상매출·외상매입 거래처별 현황 ---------- */
 // 주간(월~일) · 4주(이번 주부터 4주 만기 일정) · 월간(달력 월) · 최근 1/2/3개월(기준일까지). 금액은 거래 통화(MXN · US$)로 따로 표시
 const AX_MD=[['week','주간'],['w4','4주'],['month','월간'],['m1','1개월'],['m2','2개월'],['m3','3개월']],AX_C=['MXN','USD'];
@@ -6231,10 +6287,11 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
   if(IB.ok){await ibScan(true);syncQueue(20000)}try{renderNav()}catch(e){}})();
 setInterval(()=>{if(IB.ok&&document.visibilityState==='visible')ibScan(true)},60000);
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.mgsel){UI.mgym=t.value;renderMain()}});
+document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.clsel){UI.cly=t.value;saveUI();renderMain()}});
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261209-095206';let VER_NEW=false;
+const APP_VER='20261209-144023';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6427,7 +6484,7 @@ document.addEventListener('click',e=>{
   if(d.axxls){arapXls();return}
   if(d.axnav){axShift(+d.axnav);saveUI();renderMain();return}
   if(d.repnav){const [md,n]=d.repnav.split('|'),k=md==='week'?'rpw':'rpm';UI[k]=+n?shift(repAnchor(md),md,+n):TODAY;saveUI();renderMain();return}
-  if(d.repxls){d.repxls==='month'?mgXls():repXls(d.repxls);return}
+  if(d.repxls){d.repxls==='month'?mgXls():d.repxls==='close'?clXls():repXls(d.repxls);return}
   if(d.tblxls){tblXls(d.tblxls);return}
   if(d.hctpl){hcTemplate();return}
   if(d.cndone||d.cnundo){const id=d.cndone||d.cnundo,r=DB.ar.find(x=>x.id===id)||DB.ap.find(x=>x.id===id);if(!r)return;const on=!!d.cndone,setv=v=>{if(v)r.cnDone=1;else delete r.cnDone;calcReset();save();renderMain()};setv(on);
