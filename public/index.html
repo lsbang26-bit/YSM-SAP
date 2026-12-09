@@ -4316,7 +4316,7 @@ const CL_FIX=['임차료','보험료','세금과공과','통신비','지급수�
 const CL_ROWS=[['sales',0,'Ⅰ. 매출액','profit'],['bscrap',1,'(스크랩)'],['mat',0,'Ⅱ. 재료비'],['purch',1,'원부재료'],['out',1,'외주가공비'],['beg',1,'기초재고'],['end',1,'기말재고'],
   ['labor',0,'Ⅲ. 노무비'],['reg',1,'정규직'],['svc',1,'용역비'],['ovh',0,'Ⅳ. 제조경비'],['dep',1,'감가상각비'],['pow',1,'전력비'],['sup',1,'소모품비'],['rep',1,'수선비'],['log',1,'물류비'],['fix',1,'기타경비(고정)'],['var',1,'기타경비(변동)'],
   ['gross',0,'Ⅴ. 매출총이익','profit'],['sga',0,'Ⅵ. 판관비'],['sw',1,'급여'],['slog',1,'물류비'],['sfix',1,'기타경비(고정)'],['svar',1,'기타경비(변동)'],['op',0,'Ⅶ. 영업이익','profit'],
-  ['finInc',0,'Ⅷ. 영업외수익'],['scrap',1,'스크랩 판매'],['intInc',1,'이자수익'],['fxG',1,'외환차익·환산이익'],['othInc',1,'잡이익'],
+  ['finInc',0,'Ⅷ. 영업외수익'],['othInc',1,'잡이익'],
   ['finExp',0,'Ⅸ. 영업외비용'],['interest',1,'이자비용'],['fxL',1,'외환차손·환산손실'],['othExp',1,'기타'],['net',0,'Ⅹ. 순이익 (법인세 전)','profit']];
 // 결산 항목 더블클릭 → 그 달(누계는 앱 계산 달 전체)의 계정원장 거래 팝업 (금액 MXN)
 const CL_N='금액은 MXN (원장 기준) · 결산 화면 원화 = MXN × 결산 환율',clMg=L=>a=>a.g==='제조원가'&&L.includes(a.n),clSg=L=>a=>a.g==='판매비와관리비'&&L.includes(a.n);
@@ -6312,7 +6312,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261209-151602';let VER_NEW=false;
+const APP_VER='20261209-152311';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
