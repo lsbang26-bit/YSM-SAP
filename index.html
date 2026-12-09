@@ -4318,7 +4318,7 @@ function mgXls(){if(!window.XLSX){toast('엑셀 기능을 불러오지 못했습
    앱 자료로 월별 손익을 closing book 결산 양식 순서로 보여줌. 원화 = MXN × 결산 환율(설정 krwFix, 2026년 1 MXN = 78원).
    매출은 Factura 기준 + 월말 Factura 미발행 매출, 스크랩은 영업외수익(회사 기준), 클레임 NC는 매출 차감.
    재료비 = 원부재료(매입) + 외주가공비 + 기초재고 − 기말재고 (재고 = 원재료·사급 + 재공품 + 제품, 금형 제외). 매출총이익·영업이익·순이익은 재무제표(income)와 같음 */
-const CL_FIX=['임차료','보험료','세금과공과','통신비','지급수수료','수도광열비'];
+const CL_FIX=['임차료','보험료','세금과공과','통신비','지급수수료','수도광열비'],CL_MFIX=['임차료'];
 const CL_ROWS=[['sales',0,'Ⅰ. 매출액','profit'],['bscrap',1,'(스크랩)'],['mat',0,'Ⅱ. 재료비'],['purch',1,'원부재료'],['out',1,'외주가공비'],['beg',1,'기초재고'],['end',1,'기말재고'],
   ['labor',0,'Ⅲ. 노무비'],['reg',1,'정규직'],['svc',1,'용역비'],['ovh',0,'Ⅳ. 제조경비'],['dep',1,'감가상각비'],['pow',1,'전력비'],['sup',1,'소모품비'],['rep',1,'수선비'],['log',1,'물류비'],['fix',1,'기타경비(고정)'],['var',1,'기타경비(변동)'],
   ['gross',0,'Ⅴ. 매출총이익','profit'],['sga',0,'Ⅵ. 판관비'],['sw',1,'급여'],['slog',1,'물류비'],['sfix',1,'기타경비(고정)'],['svar',1,'기타경비(변동)'],['op',0,'Ⅶ. 영업이익','profit'],
@@ -4327,21 +4327,21 @@ const CL_ROWS=[['sales',0,'Ⅰ. 매출액','profit'],['bscrap',1,'(스크랩)'],
 // 결산 항목 더블클릭 → 그 달(누계는 앱 계산 달 전체)의 계정원장 거래 팝업 (금액 MXN)
 const CL_N='금액은 MXN (원장 기준) · 결산 화면 원화 = MXN × 결산 환율',clMg=L=>a=>a.g==='제조원가'&&L.includes(a.n),clSg=L=>a=>a.g==='판매비와관리비'&&L.includes(a.n);
 const CL_LB=['노무비 (급여)','노무비','제수당','퇴직급여'];
-const CL_MX=['원·부재료 매입 (입고)',...CL_LB,'외주가공비','감가상각비','전력비','가스수도료','소모품비','수선비','운반비','본사관리비 배부',...CL_FIX],CL_SX=['급여','제수당','퇴직급여','운반비','감가상각비','본사관리비 배부',...CL_FIX];
+const CL_MX=['원·부재료 매입 (입고)',...CL_LB,'외주가공비','감가상각비','전력비','가스수도료','소모품비','수선비','운반비','본사관리비 배부','클레임비용',...CL_MFIX],CL_SX=['급여','제수당','퇴직급여','운반비','감가상각비','본사관리비 배부','클레임비용',...CL_FIX];
 const clRm=p=>{const m=mfgCalc(p),I=income(p),o=(m.ex||{})['외주가공비']||0,mold=d=>{const b=invBookAt(d);return b?b.mold:0};
   return [['기초재고 (금형 제외)',m.begRM+m.begWIP+m.begFG-mold(addDs(p.start,-1))],['원부재료 매입',m.purch],['외주가공비',o],['기말재고 (금형 제외)',-(m.endRM+m.endWIP+m.endFG-mold(p.end))],['재료비',I.cogs-m.labor-(m.overhead-o),1]]};
 const CL_DET={sales:['매출액',fsdA('매출|제품매출'),null,CL_N],bscrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매'),null,CL_N],
   mat:['재료비',clMg(['원·부재료 매입 (입고)','외주가공비']),null,CL_N+' · 아래 거래는 매입·외주가공비이고, 재고는 재고조사 평가액이라 원장 거래가 없습니다',clRm],
   purch:['원부재료',clMg(['원·부재료 매입 (입고)']),null,CL_N],out:['외주가공비',clMg(['외주가공비']),null,CL_N],
   labor:['노무비',clMg(CL_LB),null,CL_N],reg:['노무비 (정규직)',clMg(CL_LB),null,CL_N],
-  ovh:['제조경비',a=>a.g==='제조원가'&&!['원·부재료 매입 (입고)','외주가공비',...CL_LB].includes(a.n),null,CL_N],
+  ovh:['제조경비 (클레임 제외)',a=>a.g==='제조원가'&&!['원·부재료 매입 (입고)','외주가공비','클레임비용',...CL_LB].includes(a.n),null,CL_N],
   dep:['감가상각비 (제조)',clMg(['감가상각비']),null,CL_N],pow:['전력비',clMg(['전력비','가스수도료']),null,CL_N],sup:['소모품비',clMg(['소모품비']),null,CL_N],rep:['수선비',clMg(['수선비']),null,CL_N],log:['물류비 (제조)',clMg(['운반비']),null,CL_N],
-  fix:['기타경비 (고정, 제조)',clMg([...CL_FIX,'본사관리비 배부']),null,CL_N],var:['기타경비 (변동, 제조)',a=>a.g==='제조원가'&&!CL_MX.includes(a.n),null,CL_N],
-  sga:['판관비',a=>a.g==='판매비와관리비',null,CL_N],sw:['급여 (판관)',clSg(['급여','제수당','퇴직급여']),null,CL_N],slog:['물류비 (판관)',clSg(['운반비']),null,CL_N],
+  fix:['기타경비 (고정, 제조)',clMg([...CL_MFIX,'본사관리비 배부']),null,CL_N],var:['기타경비 (변동, 제조)',a=>a.g==='제조원가'&&!CL_MX.includes(a.n),null,CL_N],
+  sga:['판관비 (클레임 제외)',a=>a.g==='판매비와관리비'&&a.n!=='클레임비용',null,CL_N],sw:['급여 (판관)',clSg(['급여','제수당','퇴직급여']),null,CL_N],slog:['물류비 (판관)',clSg(['운반비']),null,CL_N],
   sfix:['기타경비 (고정, 판관)',clSg([...CL_FIX,'감가상각비','본사관리비 배부']),null,CL_N],svar:['기타경비 (변동, 판관)',a=>a.g==='판매비와관리비'&&!CL_SX.includes(a.n),null,CL_N],
   finInc:['영업외수익 (외환·잡이익 제외)',fsdA('영업외수익|스크랩 판매','영업외수익|이자수익'),null,CL_N],scrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매'),null,CL_N],intInc:['이자수익',fsdA('영업외수익|이자수익'),null,CL_N],
   fxG:['외환차익·환산이익',fsdA('영업외수익|외환차익','영업외수익|외화환산이익'),null,CL_N],
-  finExp:['영업외비용 (외환 제외)',a=>a.g==='영업외비용'&&!['외환차손','외화환산손실'].includes(a.n),null,CL_N],interest:['이자비용',fsdA('영업외비용|이자비용'),null,CL_N],fxL:['외환차손·환산손실',fsdA('영업외비용|외환차손','영업외비용|외화환산손실'),null,CL_N],
+  finExp:['영업외비용 (외환 제외, 클레임 포함)',a=>(a.g==='영업외비용'&&!['외환차손','외화환산손실'].includes(a.n))||((a.g==='제조원가'||a.g==='판매비와관리비')&&a.n==='클레임비용'),null,CL_N],interest:['이자비용',fsdA('영업외비용|이자비용'),null,CL_N],fxL:['외환차손·환산손실',fsdA('영업외비용|외환차손','영업외비용|외화환산손실'),null,CL_N],
   othExp:['기타 영업외비용',a=>a.g==='영업외비용'&&!['이자비용','외환차손','외화환산손실'].includes(a.n),null,CL_N]};
 function clDetOpen(v){const [k,ym]=v.split('|');let p;if(ym==='tot'){const D=clData(clYear()),S=D.M.filter(m=>m.on&&!m.hist);if(!S.length)return;p={start:S[0].ym+'-01',end:minS(period(S[S.length-1].ym+'-01','month').end,TODAY)}}
   else{const q=period(ym+'-01','month');p={start:q.start,end:minS(q.end,TODAY)}}modal={type:'fsd',k:'c:'+k,p};renderModal()}
@@ -4349,13 +4349,14 @@ const clYear=()=>/^\d{4}$/.test(String(UI.cly||''))?String(UI.cly):TODAY.slice(0
 function clCalc(ym){const p=period(ym+'-01','month'),q={start:p.start,end:p.end<TODAY?p.end:TODAY};if(q.end<q.start)return null;
   const I=income(q),m=mfgCalc(q),e=a=>(m.ex||{})[a]||0,sx=a=>expBy('판관비용',a,q),sm=(f,L)=>L.reduce((s,a)=>s+f(a),0);
   const mold=d=>{const b=invBookAt(d);return b?b.mold:0},d0=addDs(p.start,-1);
-  const out=e('외주가공비'),labor=m.labor,ovh=m.overhead-out,mat=I.cogs-labor-ovh,pow=e('전력비')+e('가스수도료'),fix=sm(e,CL_FIX)+(m.hq||0);
-  const sw=I.wage+I.allow+sx('퇴직급여'),slog=sx('운반비'),sfix=sm(sx,CL_FIX)+I.dep+I.hq;
+  // 사용자 2026-12-09 (closing book 기준): 제조 기타경비(고정) = 임차료(+본사관리비 배부)만, 클레임비용은 영업외비용으로
+  const out=e('외주가공비'),labor=m.labor,mat=I.cogs-labor-(m.overhead-out),cm=e('클레임비용'),cs=sx('클레임비용'),clm=cm+cs,ovh=m.overhead-out-cm,pow=e('전력비')+e('가스수도료'),fix=sm(e,CL_MFIX)+(m.hq||0);
+  const sw=I.wage+I.allow+sx('퇴직급여'),slog=sx('운반비'),sfix=sm(sx,CL_FIX)+I.dep+I.hq,sga=I.sga-cs;
   return {q,part:q.end<p.end,sales:I.sales,bscrap:I.scrap,mat,purch:m.purch,out,beg:m.begRM+m.begWIP+m.begFG-mold(d0),end:m.endRM+m.endWIP+m.endFG-mold(q.end),
     labor,reg:labor,svc:0,ovh,dep:m.dep,pow,sup:e('소모품비'),rep:e('수선비'),log:e('운반비'),fix,var:ovh-m.dep-pow-e('소모품비')-e('수선비')-e('운반비')-fix,
-    gross:I.gross,sga:I.sga,sw,slog,sfix,svar:I.sga-sw-slog-sfix,op:I.op,
+    gross:I.gross+cm,sga,sw,slog,sfix,svar:sga-sw-slog-sfix,op:I.op+clm,
     // 결산은 외환 평가·외환차손익을 넣지 않고 지정 환율로만 계산 (사용자 2026-12-09). 잡이익(환율 단수 차이)도 뺌. 재무제표(income)는 그대로
-    finInc:I.scrap+I.intInc,scrap:I.scrap,intInc:I.intInc,othInc:0,finExp:I.interest+I.othExp,interest:I.interest,othExp:I.othExp,net:I.op+I.scrap+I.intInc-I.interest-I.othExp}}
+    finInc:I.scrap+I.intInc,scrap:I.scrap,intInc:I.intInc,othInc:0,finExp:I.interest+I.othExp+clm,interest:I.interest,othExp:I.othExp+clm,net:I.op+I.scrap+I.intInc-I.interest-I.othExp}}
 // 선택 연도의 달별 결산 (원화). 운영 시작 전 달은 앱 자료가 없어 비워 둠
 function clData(y){const op=OP_START().slice(0,7),now=TODAY.slice(0,7),M=[];
   const H=DB.clHist||{};for(let i=1;i<=12;i++){const ym=y+'-'+pad(i);if(ym>now)break;const on=ym>=op,c=on?clCalc(ym):null,k=c?KRWM(c.q.end):0,h=!on&&H[ym];
@@ -6319,7 +6320,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261209-155506';let VER_NEW=false;
+const APP_VER='20261209-174713';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
