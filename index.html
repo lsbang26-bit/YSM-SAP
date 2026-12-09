@@ -1237,6 +1237,12 @@ UI.q='';UI.cur='MXN';UI.fm=Object.assign({year:THIS_YEAR,sel:[TODAY_D.getMonth()
 UI.mq=Object.assign({},UI.mq||{});
 UI.pf=Object.assign({dept:'',st:'',shift:'',contract:'',ten:'',view:'card'},UI.pf||{});
 if(!validD(UI.rs)||!validD(UI.re)){[UI.rs,UI.re]=presetRange('month')}
+UI.rng=(UI.rng&&typeof UI.rng==='object')?UI.rng:{};
+function rngKey(){return UI.mod}
+// 출고현황은 생산팀 출고 실적이 들어오면 처음 한 번 '생산팀 출고'만 보이게 (Factura 매출 행과 금액이 겹쳐 보이지 않도록). 구분 필터로 바꿀 수 있음
+function obkInit(){if(UI.obk||!DB.outbound.some(r=>r.ship))return;UI.flt=UI.flt||{};UI.flt.outbound=Object.assign({},UI.flt.outbound||{},{kind:'생산팀 출고'});UI.obk=1;saveUI()}
+function rngSave(){UI.rng[rngKey()]={s:UI.rs,e:UI.re}}
+function rngLoad(){const r=UI.rng[rngKey()];if(r&&validD(r.s)&&validD(r.e)){UI.rs=r.s;UI.re=r.e}else rngSave()}
 let savedAt=null, flashId=null, resetAsk=false;
 // 외상매출 → 고객사 등록·출고현황 자동 반영 (엑셀로 올린 품번/수량 있는 줄만; 샘플 외상매출은 제외)
 // 출고 줄은 arId로 연결: 외상매출을 고치면 같이 고쳐지고, 지우면 같이 지워짐
@@ -1289,7 +1295,7 @@ function syncFromAR(D){
 function save(){VCACHE.clear();calcReset();syncLinkedCash(DB);LS.set('ysm-sap-saved-at',Date.now());bkQueue();syncFromAR(DB);if(BANKS().length)DB.cash.forEach(r=>{if(!r.bank)r.bank=bankFor(r.cur)});if(LS.set(KEY,DB))savedAt=new Date();const el=$('#saved');if(el)el.textContent=savedText()}
 // 글씨·숫자 크기 (업무 화면과 팝업 전체 배율, 70% ~ 160%)
 const zmV=()=>{const v=+UI.zm;return v>=0.7&&v<=1.6?v:1};function zmApply(){document.documentElement.style.setProperty('--zm',zmV())}
-function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,tb:UI.tb,cr:UI.cr,srt:UI.srt,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs})}
+function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,tb:UI.tb,cr:UI.cr,srt:UI.srt,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,rng:UI.rng,obk:UI.obk,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs})}
 const savedText=()=>savedAt?`저장됨 ${pad(savedAt.getHours())}:${pad(savedAt.getMinutes())}`:'이 브라우저에 자동 저장';
 
 /* ---------- domain calcs (all return MXN) ---------- */
@@ -1387,6 +1393,11 @@ function loanCfItems(r){if(!(loanBal(r)>0.5))return [];const plan=r.plan||[],out
 const loanStatus=r=>loanBal(r)<=0?'상환완료':(validD(r.due)&&r.due<TODAY?'연체':(validD(r.due)&&diffD(TODAY,r.due)<=90?'만기임박':'상환중'));
 const costTotal=r=>mx(r,'mat')+mx(r,'labor')+mx(r,'oh');
 const lineAmt=r=>(+r.qty||0)*mx(r,'price');
+// 생산팀 출고 실적(ship:1)은 수량·금액 참고용 — 매출은 외상매출(Factura) 기준이라 매출 계산에서 뺌 (이중 계상 방지)
+const OBS=()=>DB.outbound.filter(r=>!r.ship);
+// 수량 집계용: 생산팀 출고 실적이 있는 달은 그 실적만, 없는 달은 Factura 출고 행
+const OBQ=()=>{const sm=new Set(DB.outbound.filter(r=>r.ship).map(r=>String(r.date).slice(0,7)));return DB.outbound.filter(r=>sm.has(String(r.date).slice(0,7))?r.ship:!r.ship)};
+const obView=rows=>rows.some(r=>r.ship)?rows.filter(r=>r.ship):rows;
 const empActive=(e,d)=>(!validD(e.hire)||e.hire<=d)&&(!validD(e.leave)||e.leave>=d);
 const empCost=(e,p)=>mx(e,'daily')*overlap(e.hire,e.leave,p.start,p.end);
 const asOf=p=>minS(p.end,TODAY);
@@ -1399,7 +1410,7 @@ const payDed=r=>mx(r,'isr')+mx(r,'imss')+mx(r,'infon')+mx(r,'oded');
 const payNet=r=>payGross(r)-payDed(r);
 const payER=r=>mx(r,'imssPat')+mx(r,'rcv')+mx(r,'infPat')+mx(r,'isn');
 const monthEnd=d=>ds(new Date(+d.slice(0,4),+d.slice(5,7),0));
-const fcActual=r=>validD(r.date)?sumBy(DB.outbound.filter(o=>o.customer===r.customer&&o.product===r.product&&o.date>=r.date.slice(0,8)+'01'&&o.date<=monthEnd(r.date)),'qty'):0;
+const fcActual=r=>validD(r.date)?sumBy(OBQ().filter(o=>o.customer===r.customer&&o.product===r.product&&o.date>=r.date.slice(0,8)+'01'&&o.date<=monthEnd(r.date)),'qty'):0;
 const hqPct=r=>Math.min(100,Math.max(0,+r.mfgPct||0))/100;
 const hqAlloc=p=>{const rows=(DB.hq||[]).filter(r=>inP(r,p));return {mfg:sumBy(rows,r=>mx(r,'amount')*hqPct(r)),sga:sumBy(rows,r=>mx(r,'amount')*(1-hqPct(r)))}};
 const vendIn=(name,p)=>sumBy(DB.inbound.filter(o=>o.vendor===name&&inP(o,p)&&o.check!=='반품'),lineAmt);
@@ -1600,7 +1611,7 @@ const scrapDate=r=>/^\d{4}-\d\d$/.test(r.sym||'')&&validD(r.date)&&r.sym<r.date.
 const scrapInc=p=>sumBy(DB.ar.filter(r=>isScrapAr(r)&&inP({date:scrapDate(r)},p)),r=>{const A=mx(r,'amount'),t=ivaRt(r);return A-(t?A*t/(1+t):0)})-sumBy(DB.ap.filter(r=>r.cat==='영업외수익'&&!isAdv(r)&&inP(r,p)),expAmt);
 function income(p){const ik=p.start+'|'+p.end;if(INCC.has(ik))return Object.assign({},INCC.get(ik));const o=income0(p);INCC.set(ik,o);return Object.assign({},o)}
 function income0(p){
-  const sales=sumBy(DB.outbound.filter(r=>inP(r,p)),lineAmt)+crAccr(p);
+  const sales=sumBy(OBS().filter(r=>inP(r,p)),lineAmt)+crAccr(p);
   const cogs=mfgCalc(p).cogs;
   const L=laborCost(SGA_DEPTS,p), wage=L.wage, social=L.social, allow=deptAllow(SGA_DEPTS,p), hq=hqAlloc(p).sga;
   const other=sumBy(ACCOUNTS['판관비용'].filter(a=>!['급여','외상매입금 지급','미지급금 지급','본사관리비 지급'].includes(a)),a=>expBy('판관비용',a,p));
@@ -1637,7 +1648,7 @@ function citMonthly(y){
   const coef=+SET().coefUtil||0, rows=[];let before=0;
   for(let m=1;m<=12;m++){
     if(`${y}-${pad(m)}-01`>TODAY)break;
-    const end=ds(new Date(y,m,0)), ing=sumBy(DB.outbound.filter(r=>r.date>=`${y}-01-01`&&r.date<=end),lineAmt), util=ing*coef, cause=util*CIT/100, pay=Math.max(0,cause-before);before+=pay;
+    const end=ds(new Date(y,m,0)), ing=sumBy(OBS().filter(r=>r.date>=`${y}-01-01`&&r.date<=end),lineAmt), util=ing*coef, cause=util*CIT/100, pay=Math.max(0,cause-before);before+=pay;
     const actual=sumBy(DB.cash.filter(r=>r.account==='법인세 납부'&&r.date>=ds(new Date(y,m,1))&&r.date<=ds(new Date(y,m+1,0))),M('amount'));
     rows.push({m,ing,util,cause,pay,due:ds(new Date(y,m,17)),actual});
   }
@@ -1663,7 +1674,7 @@ function bsRecon(o,end){const O=addDs(OP_START(),-1);if(!(end>O))return o;if(RCC
   const I=income(p),fx=I.fxGain+I.fxtGain-I.fxLoss-I.fxtLoss,tax=citCum(end)-citCum(O),PL=I.pre-tax;
   const vR=r=>{const t=ivaRt(r);return t?t/(1+t):0},cfv=r=>hasCfdi(r)?ivaPart(r):0,ret=r=>((+r.ivaRet||0)+(+r.isrRet||0))*rate(r.cur);
   // 매출: 출고 = 매출, Factura = 외상매출 + 부가세(미수분)
-  DB.outbound.forEach(r=>{if(inp(r.date))add('unbilled',lineAmt(r))});
+  OBS().forEach(r=>{if(inp(r.date))add('unbilled',lineAmt(r))});
   // 이월매출: Factura 미발행 매출 (그 달 말일)
   Object.keys(DB.ship||{}).forEach(ym=>{if(inp(crYmEnd(ym)))add('accrS',crClose(ym).accMx);crRev(ym).L.forEach(x=>{if(x.mx&&inp(x.r.date))add('accrS',-x.mx)})});
   const EV={ar:new Map(),ap:new Map()};
@@ -1962,11 +1973,11 @@ const MODS={
   outbound:{name:'출고현황',desc:'고객사별 제품 출고와 출고 금액',data:'outbound',dated:true,
     cols:[C('date','출하일자','date'),C('shipTo','납품처','text',{sug:'customers',opt:1}),C('customer','매출처','text',{sug:'customers'}),C('pn','품목코드','text',{sug:'pns'}),C('model','Model','text',{opt:1}),C('item','품목명','text',{sug:'pitems',wide:1}),
       C('qty','출고량','num',{sum:1}),C('unit','출고단위','text',{opt:1}),C('price','출고단가','money2',{opt:1}),C('amount','출고금액','money',{sum:1,calc:lineAmt}),CUR,C('fx','환율','num',{opt:1}),
-      C('mkt','매출(시장)구분','sel',{opts:['내수','수출'],opt:1}),C('status','상태','sel',{opts:['출고완료','출고예정'],pill:1,opt:1}),C('note','송장번호','text',{opt:1})],
-    kpis:rows=>[kv('출고 건수',rows.length+'건'),kv('출고 수량',nf0.format(sumBy(rows,'qty'))+' EA'),kv('출고 금액',money(sumBy(rows,lineAmt)),'','good'),kv('출고 고객사',uniq(rows.map(r=>r.customer)).length+'곳')],
-    trend:{l:'기간별 출고 금액',fn:rows=>sumBy(rows,lineAmt),money:1},
-    extra:rows=>groupSummary('고객사별 출고',rows,'customer',[['수량',r=>+r.qty,v=>nf0.format(v)],['금액',lineAmt,money]]),
-    filters:[['shipTo','납품처'],['customer','매출처'],['pn','품목코드'],['model','Model'],['item','품목명'],['mkt','매출구분']],
+      C('kind','구분','text',{calc:r=>r.ship?'생산팀 출고':'Factura 매출',opt:1}),C('mkt','매출(시장)구분','sel',{opts:['내수','수출'],opt:1}),C('status','상태','sel',{opts:['출고완료','출고예정'],pill:1,opt:1}),C('note','송장번호','text',{opt:1})],
+    kpis:rows=>(rows=obView(rows),[kv('출고 건수',rows.length+'건'),kv('출고 수량',nf0.format(sumBy(rows,'qty'))+' EA'),kv('출고 금액',money(sumBy(rows,lineAmt)),'','good'),kv('출고 고객사',uniq(rows.map(r=>r.customer)).length+'곳')]),
+    trend:{l:'기간별 출고 금액',fn:rows=>sumBy(obView(rows),lineAmt),money:1},
+    extra:rows=>groupSummary('고객사별 출고',obView(rows),'customer',[['수량',r=>+r.qty,v=>nf0.format(v)],['금액',lineAmt,money]]),
+    filters:[['kind','구분'],['shipTo','납품처'],['customer','매출처'],['pn','품목코드'],['model','Model'],['item','품목명'],['mkt','매출구분']],
     charts:{trend:['출고 금액',lineAmt,1],by:[['고객사별 출고 금액','customer',lineAmt,1],['품목별 출고 금액','product',lineAmt,1,g=>nf0.format(sumBy(g,'qty'))+' EA']]},
     blank:p=>({date:TODAY,shipTo:'',customer:'',pn:'',model:'',item:'',product:'',qty:0,unit:'EA',cur:'MXN',fx:'',price:0,mkt:'내수',status:'출고예정',note:''})},
   prices:{name:'판매단가',desc:'고객사·품번별 판매단가와 적용일. 출고 등록 때 단가를 비워 두면 출고일 기준 단가가 자동으로 들어갑니다',data:'prices',dated:false,sortDate:1,
@@ -1996,11 +2007,11 @@ const MODS={
   customers:{name:'고객사 등록',desc:'고객사 기본정보와 기간 매출·미수 잔액',data:'customers',dated:false,
     cols:[C('code','코드','text'),C('name','고객사명','text',{wide:1}),C('rfc','RFC','text'),C('contact','담당자','text'),C('phone','연락처','text'),C('terms','결제조건(일)','num'),
       C('cur','거래 통화','sel',{opts:['MXN','USD'],cls:'cur'}),C('status','상태','sel',{opts:['거래중','중지'],pill:1}),
-      C('sales','기간 매출','money',{sum:1,calc:(r,p)=>sumBy(DB.outbound.filter(o=>o.customer===r.name&&inP(o,p)),lineAmt)}),
+      C('sales','기간 매출','money',{sum:1,calc:(r,p)=>sumBy(OBS().filter(o=>o.customer===r.name&&inP(o,p)),lineAmt)}),
       C('arbal','미수 잔액','money',{sum:1,calc:(r,p)=>sumBy(DB.ar.filter(a=>a.customer===r.name&&a.date<=p.end),arBal)})],
-    kpis:(rows,p)=>{const s=rows.map(r=>({n:r.name,v:sumBy(DB.outbound.filter(o=>o.customer===r.name&&inP(o,p)),lineAmt)})).sort((a,b)=>b.v-a.v);
+    kpis:(rows,p)=>{const s=rows.map(r=>({n:r.name,v:sumBy(OBS().filter(o=>o.customer===r.name&&inP(o,p)),lineAmt)})).sort((a,b)=>b.v-a.v);
       return[kv('거래중 고객사',rows.filter(r=>r.status==='거래중').length+'곳','전체 '+rows.length+'곳'),kv('기간 매출',money(sumBy(s,'v')),'','good'),kv('미수 잔액',money(sumBy(DB.ar.filter(a=>a.date<=p.end),arBal)),p.end+' 기준','warn'),kv('기간 최대 매출',s[0]&&s[0].v?esc(s[0].n):'–',s[0]?plain(s[0].v):'')]},
-    trend:{l:'기간별 총 매출',fn:(rows,p)=>sumBy(DB.outbound.filter(o=>inP(o,p)),lineAmt),money:1},
+    trend:{l:'기간별 총 매출',fn:(rows,p)=>sumBy(OBS().filter(o=>inP(o,p)),lineAmt),money:1},
     blank:()=>({code:'C-'+pad3(DB.customers.length+1),name:'',rfc:'',contact:'',phone:'',terms:30,cur:'MXN',status:'거래중'})},
   bom:{name:'BOM',desc:'제품별 자재 구성과 기간 소요량',data:'bom',dated:false,tight:1,
     filters:[['customer','Customer'],['project','Project'],['ptype','Product'],['assyPn','ASSY 품번','text'],['subPn','SUB 품번','text'],['kind','구분'],['codigo','Codigo','text'],['spSupplier','Sub Part 공급사']],
@@ -2553,7 +2564,7 @@ function ledgerData(p){
     if(rest>0.005)post(acc('자산','외상매출금','dr'),r.date,0,rest,Object.assign({},o,{memo:(r.item||'')+' · 수금 처리분 (연계된 경리자료 없음)',ctr:'–',fc:''}));
     if(+r.fee>0){const fd=arFeeDate(r),fv=mx(r,'fee'),fo=Object.assign({},o,{memo:(r.item||'')+' · 송금수수료(기타)',fc:fc(r,+r.fee)});post(acc('자산','외상매출금','dr'),fd,0,fv,Object.assign({ctr:'잡손실 (송금수수료)'},fo));if(inP({date:fd},p))post(acc('영업외비용','잡손실 (송금수수료)','dr'),fd,fv,0,Object.assign({ctr:'외상매출금'},fo))}});
   // 손익 계정: 기간 안의 것만
-  DB.outbound.forEach(r=>{if(!inP(r,p))return;const v=lineAmt(r);post(acc('매출','제품매출','cr'),r.date,0,v,{src:'outbound',rid:r.id,memo:[r.pn,r.item].filter(Boolean).join(' ')+(+r.qty?` · ${nf0.format(+r.qty)}${r.unit?' '+r.unit:''}`:''),party:r.customer||'',ctr:'외상매출금',fc:fc(r,(+r.qty||0)*(+r.price||0))})});
+  OBS().forEach(r=>{if(!inP(r,p))return;const v=lineAmt(r);post(acc('매출','제품매출','cr'),r.date,0,v,{src:'outbound',rid:r.id,memo:[r.pn,r.item].filter(Boolean).join(' ')+(+r.qty?` · ${nf0.format(+r.qty)}${r.unit?' '+r.unit:''}`:''),party:r.customer||'',ctr:'외상매출금',fc:fc(r,(+r.qty||0)*(+r.price||0))})});
   Object.keys(DB.ship||{}).forEach(ym=>{const e=crYmEnd(ym);if(!inP({date:e},p))return;const C=crClose(ym);if(Math.abs(C.accMx)>0.005)post(acc('매출','제품매출','cr'),e,0,C.accMx,{src:'carry',rid:'',memo:`${ym} Factura 미발행 매출 (출고 − Factura, US$ ${plain(C.acc)})`,party:'생산팀 출고 실적',ctr:'미청구 매출채권'})});
   Object.keys(DB.ship||{}).forEach(ym=>crRev(ym).L.forEach(x=>{if(!x.mx||!inP(x.r,p))return;post(acc('매출','제품매출','cr'),x.r.date,x.mx,0,{src:'carry',rid:x.r.id,memo:`${ym} Factura 미발행 매출 상계 (Factura ${x.r.folio||''}, US$ ${plain(x.take)})`,party:x.r.customer||'',ctr:'미청구 매출채권'})}));
   DB.inbound.forEach(r=>{if(!inP(r,p)||r.check==='반품')return;const v=lineAmt(r)+(+r.igi||0)+(+r.dta||0);post(acc('제조원가','원·부재료 매입 (입고)','dr'),r.date,v,0,{src:'inbound',rid:r.id,memo:(r.kind?r.kind+' · ':'')+(r.item||''),party:r.vendor||'',ctr:'외상매입금 (외상매입 화면)',fc:fc(r,(+r.qty||0)*(+r.price||0))})});
@@ -3409,7 +3420,7 @@ const qfmt=v=>nf0.format(Math.round(v)), q1=v=>num(Math.round(v*10)/10), mfmt=v=
 function fcYear(y){
   const rows={};
   DB.forecast.filter(r=>validD(r.date)&&+r.date.slice(0,4)===y).forEach(r=>{const k=r.customer+'|'+r.product, o=rows[k]||(rows[k]={c:r.customer,p:r.product,q:zeros(),a:zeros(),act:zeros()}), m=+r.date.slice(5,7)-1;o.q[m]+=+r.qty||0;o.a[m]+=lineAmt(r)});
-  DB.outbound.filter(o=>validD(o.date)&&+o.date.slice(0,4)===y&&rows[o.customer+'|'+o.product]).forEach(o=>{rows[o.customer+'|'+o.product].act[+o.date.slice(5,7)-1]+=+o.qty||0});
+  OBQ().filter(o=>validD(o.date)&&+o.date.slice(0,4)===y&&rows[o.customer+'|'+o.product]).forEach(o=>{rows[o.customer+'|'+o.product].act[+o.date.slice(5,7)-1]+=+o.qty||0});
   return Object.values(rows).sort((a,b)=>a.c.localeCompare(b.c)||a.p.localeCompare(b.p));
 }
 function forecastPage(p){
@@ -4017,10 +4028,10 @@ document.addEventListener('change',e=>{const t=e.target;if(t.id==='hcFile'&&t.fi
 function repAnchor(md){const v=UI[md==='week'?'rpw':'rpm'];return validD(v)?v:TODAY}
 function repToolbar(md){const p=period(repAnchor(md),md),u=md==='week'?'주':'달',now=p.start<=TODAY&&TODAY<=p.end;
   return `<div class="chips" role="group" aria-label="보고 기간"><button class="chip" data-repnav="${md}|-1">◀ 이전 ${u}</button><span class="chip on" aria-live="polite">${esc(p.label)}</span><button class="chip" data-repnav="${md}|1">다음 ${u} ▶</button>${now?'':`<button class="chip" data-repnav="${md}|0">이번 ${u}로</button>`}</div>`}
-function repData(p){const inc=income(p),c=DB.cash.filter(r=>inP(r,p)),I=c.filter(r=>r.type==='입금'),O=c.filter(r=>r.type==='출금'),ob=DB.outbound.filter(r=>inP(r,p)),pr=DB.production.filter(r=>inP(r,p));
+function repData(p){const inc=income(p),c=DB.cash.filter(r=>inP(r,p)),I=c.filter(r=>r.type==='입금'),O=c.filter(r=>r.type==='출금'),ob=OBS().filter(r=>inP(r,p)),pr=DB.production.filter(r=>inP(r,p));
   return {p,inc,I,O,ob,ci:sumBy(I,M('amount')),co:sumBy(O,M('amount')),close:cashBefore(addDs(p.end,1)),
     ar:sumBy(DB.ar.filter(r=>r.date<=p.end),arBal),ap:sumBy(DB.ap.filter(r=>r.date<=p.end),apBal),arNew:sumBy(DB.ar.filter(r=>inP(r,p)),M('amount')),apNew:sumBy(DB.ap.filter(r=>inP(r,p)),M('amount')),
-    inb:sumBy(DB.inbound.filter(r=>inP(r,p)),lineAmt),plan:sumBy(pr,'plan'),act:sumBy(pr,'actual'),shipQ:sumBy(ob,'qty')}}
+    inb:sumBy(DB.inbound.filter(r=>inP(r,p)),lineAmt),plan:sumBy(pr,'plan'),act:sumBy(pr,'actual'),shipQ:sumBy(obView(DB.outbound.filter(r=>inP(r,p))),'qty')}}
 function repRows(A,B){return [['매출액 (출고)',A.inc.sales,B.inc.sales,1],['매출원가',A.inc.cogs,B.inc.cogs,1],['매출총이익',A.inc.gross,B.inc.gross,1],['판매비와관리비',A.inc.sga,B.inc.sga,1],['영업이익',A.inc.op,B.inc.op,1],['법인세차감전이익',A.inc.pre,B.inc.pre,1],
   ['입금',A.ci,B.ci,1],['출금',A.co,B.co,1],['순현금흐름 (입금−출금)',A.ci-A.co,B.ci-B.co,1],['기말 현금 잔액',A.close,B.close,1],
   ['외상매출 청구액',A.arNew,B.arNew,1],['미수 잔액 (기말)',A.ar,B.ar,1],['외상매입 매입액',A.apNew,B.apNew,1],['미지급 잔액 (기말)',A.ap,B.ap,1],
@@ -4120,7 +4131,7 @@ function mgSrc(key,q){const L=[],A=(r,src,amt,extra)=>L.push(Object.assign({date
   const dep=f=>DB.assets.filter(f).forEach(r=>{const v=assetDep(r,q);if(v)A({date:q.end,party:r.name||r.item||'',item:r.item||r.name||''},'자산현황',v,{acc:'감가상각비'})});
   const rm=()=>{DB.inbound.filter(r=>inP(r,q)&&r.check!=='반품').forEach(r=>A(r,'입고현황',lineAmt(r)+(+r.igi||0)+(+r.dta||0)));DB.ap.filter(r=>!isAdv(r)&&inP(r,q)&&isRmRow(r)).forEach(r=>A(r,'외상매입',expAmt(r)));DB.cash.filter(r=>inP(r,q)&&isRmRow(r)&&r.type!=='이체').forEach(r=>A(r,'경리자료',(r.type==='입금'?-1:1)*expAmt(r)))};
   const MAIN=['전력비','가스수도료','소모품비','수선비','운반비','외주가공비'],SGA=ACCOUNTS['판관비용'].filter(a=>!['급여','외상매입금 지급','미지급금 지급','본사관리비 지급'].includes(a));
-  ({매출액:()=>{DB.outbound.filter(r=>inP(r,q)).forEach(r=>A(r,'출고현황',lineAmt(r)));Object.keys(DB.ship||{}).forEach(ym=>{const e=crYmEnd(ym);if(inP({date:e},q)){const C=crClose(ym);if(Math.abs(C.accMx)>0.005)A({date:e,party:'Factura 미발행 매출',item:ym+' 출고 − Factura (US$ '+plain(C.acc)+')'},'이월매출',C.accMx)}crRev(ym).L.forEach(x=>{if(x.mx&&inP(x.r,q))A({date:x.r.date,party:x.r.customer,item:ym+' 미발행 매출 상계 · Factura '+(x.r.folio||'')},'이월매출',-x.mx)})})},
+  ({매출액:()=>{OBS().filter(r=>inP(r,q)).forEach(r=>A(r,'출고현황',lineAmt(r)));Object.keys(DB.ship||{}).forEach(ym=>{const e=crYmEnd(ym);if(inP({date:e},q)){const C=crClose(ym);if(Math.abs(C.accMx)>0.005)A({date:e,party:'Factura 미발행 매출',item:ym+' 출고 − Factura (US$ '+plain(C.acc)+')'},'이월매출',C.accMx)}crRev(ym).L.forEach(x=>{if(x.mx&&inP(x.r,q))A({date:x.r.date,party:x.r.customer,item:ym+' 미발행 매출 상계 · Factura '+(x.r.folio||'')},'이월매출',-x.mx)})})},
     스크랩:()=>DB.cash.filter(r=>r.type==='입금'&&inP(r,q)&&/scrap|스크랩/i.test([r.memo,r.item,r.party,r.desc].join(' '))).forEach(r=>A(r,'경리자료',mx(r,'amount')-ivaPart(r))),
     재료비:()=>{rm();exp('제조비용',['외주가공비'])},원부재료:rm,외주비:()=>exp('제조비용',['외주가공비']),
     노무비:()=>{pay(MFG_DEPTS);exp('제조비용',['노무비'])},정규직:()=>{pay(MFG_DEPTS);exp('제조비용',['노무비'])},
@@ -4625,6 +4636,7 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset||{};
 if(MODS[UI.mod]&&MODS[UI.mod].tab)UI.dtab=MODS[UI.mod].tab;
 if(UI.mod==='mfg')UI.mod='fs';
 if(!MODS[UI.mod]||MODS[UI.mod].hidden)UI.mod='dash-all';
+rngLoad();obkInit();
 
 /* ---------- 제조원가 ---------- */
 // K = {cv(v,i), mo(v)}: 재무제표처럼 원화 환산 표시 (없으면 MXN 그대로)
@@ -5349,7 +5361,7 @@ function coverHTML(){
   const byCur=(rows,f)=>{const o={MXN:0,USD:0};rows.forEach(r=>{const c=r.cur==='USD'?'USD':'MXN';o[c]+=f(r)||0});return o};
   const cashC=(()=>{const o={MXN:0,USD:0},n=bankNames(),e=addDs(TODAY,1);BANKS().forEach(b=>{const c=b.cur==='USD'?'USD':'MXN';o[c]+=bankBefore(b,e)/rate(c)});DB.cash.filter(r=>r.date<e&&!n.includes(bankOf(r))).forEach(r=>{const c=r.cur==='USD'?'USD':'MXN';o[c]+=(r.type==='출금'?-1:1)*(+r.amount||0)});return o})();
   const m0=ds(new Date(d.getFullYear(),d.getMonth(),1));
-  const info=[['현금 잔액',cashC,'bank'],['미수 잔액',byCur(DB.ar,r=>(+r.amount||0)-(+r.received||0)),'ar'],['미지급 잔액',byCur(DB.ap,r=>isAdv(r)?advUsedOf(r)-(+r.paid||0):(+r.amount||0)-(+r.paid||0)-advOn(r)),'ap'],['이번 달 매출',byCur(DB.outbound.filter(r=>r.date>=m0&&r.date<=TODAY),r=>(+r.qty||0)*(+r.price||0)),'outbound']];
+  const info=[['현금 잔액',cashC,'bank'],['미수 잔액',byCur(DB.ar,r=>(+r.amount||0)-(+r.received||0)),'ar'],['미지급 잔액',byCur(DB.ap,r=>isAdv(r)?advUsedOf(r)-(+r.paid||0):(+r.amount||0)-(+r.paid||0)-advOn(r)),'ap'],['이번 달 매출',byCur(OBS().filter(r=>r.date>=m0&&r.date<=TODAY),r=>(+r.qty||0)*(+r.price||0)),'outbound']];
   const mmAmt=o=>{return `<b class="krw">₩${nf0.format(Math.round(o.MXN*KRWM()+o.USD*KRWU()))}</b><em><i>MXN</i>${nf2.format(o.MXN)}</em><em><i>US$</i>${nf2.format(o.USD)}</em>`};
   return `<style>${hl}</style>
   <div class="mm-hud">
@@ -5566,7 +5578,7 @@ function runCmd(text,lang,noAI){
   // 출고 대비 Factura 발행 비교: 고객사별 출고 금액 vs 외상매출(Factura) 발행 금액
   if(has(/(출고|출하|납품|shipment|embarque).*(factura|팩추라|파투라|빠뚜라|발행|인보이스|invoice)|(factura|팩추라|파투라|인보이스|invoice|발행).*(출고|출하|납품|shipment|embarque)/i)){
     const Pm=cmdPeriod(t), cs={};const g=k=>cs[k]=cs[k]||{ob:0,obn:0,fa:0,fan:0};
-    const OB=DB.outbound.filter(r=>inP(r,Pm)), OBx=OB.some(r=>!r.arId)?OB.filter(r=>!r.arId):OB;// 외상매출에서 자동 생성된 출고 행은 실제 출고 자료가 있으면 제외
+    const OB=DB.outbound.filter(r=>inP(r,Pm)), OBx=OB.some(r=>r.ship)?OB.filter(r=>r.ship):OB.some(r=>!r.arId)?OB.filter(r=>!r.arId):OB;// 외상매출에서 자동 생성된 출고 행은 실제 출고 자료가 있으면 제외
     OBx.forEach(r=>{const x=g(String(r.customer||'–').trim());x.ob+=lineAmt(r);x.obn++});
     DB.ar.filter(r=>inP(r,Pm)).forEach(r=>{const x=g(String(r.customer||'–').trim());x.fa+=mx(r,'sub');x.fan++});
     const W=entS(Object.keys(cs)), rows=Object.entries(cs).filter(([k])=>!W||W.includes(k)).sort((a,b)=>Math.abs(b[1].ob-b[1].fa)-Math.abs(a[1].ob-a[1].fa));
@@ -5645,7 +5657,7 @@ function runCmd(text,lang,noAI){
     A={title:who?`${who} · ${L('미지급 잔액')}`:L('미지급 잔액'),period:asOfL(TODAY),big:[[L('미지급 잔액'),curTxt(cs)],[L('건수'),String(rows.length)],[S('연체','Overdue','Vencido'),curTxt(ovd)]],bars:W&&W.length===1?rows.slice().sort((a,b)=>(a.due||'').localeCompare(b.due||'')).slice(0,8).map(r=>[`${r.due||'–'} · ${r.folio?'F '+r.folio:r.item||''}`,apBal(r),((r.cur||'MXN')==='USD'?'':'MXN ')+fmtCur(natB(r,apBal),r.cur||'MXN')]):topCur(rows,'vendor',apBal,8),by:BYC[2],go:'ap',
       say:S(`${who?who+' ':''}미지급 잔액은 ${curSay(cs,1)}입니다`,`Accounts payable total ${curSay(cs)}`,`Las cuentas por pagar suman ${curSay(cs).replace(' and ',' y ').replace('dollars','dólares')}`)};
   }else if(has(/매출|판매|출고|sales|revenue|shipment|ventas?|embarques?/i)){
-    const who=ent(DB.outbound.map(r=>r.customer)), what=ent(DB.outbound.map(r=>r.product)), rows=DB.outbound.filter(r=>inP(r,P)&&(!who||r.customer===who)&&(!what||r.product===what)), tot=sumBy(rows,lineAmt), q=sumBy(rows,'qty'), tag=[who,what].filter(Boolean).join(' · ');
+    const who=ent(DB.outbound.map(r=>r.customer)), what=ent(DB.outbound.map(r=>r.product)), rows=OBS().filter(r=>inP(r,P)&&(!who||r.customer===who)&&(!what||r.product===what)), tot=sumBy(rows,lineAmt), q=sumBy(rows,'qty'), tag=[who,what].filter(Boolean).join(' · ');
     A={title:(tag?tag+' · ':'')+L(has(/출고|shipment|embarque/i)&&!has(/매출|sales|venta/i)?'출고 현황':'매출'),period:P.label,big:[[L('매출액'),money(tot)],[L('출고 수량'),nf0.format(q)+' EA'],[L('건수'),String(rows.length)]],bars:topBy(rows,(who&&!what)||BYP?'product':'customer',lineAmt,8),by:BYC[(who&&!what)||BYP?1:0],go:'outbound',
       say:S(`${P.label} ${tag?tag+' ':''}매출은 ${plain(tot)} 페소입니다`,`Sales for ${P.label} are ${plain(tot)} pesos`,`Las ventas de ${P.label} son de ${plain(tot)} pesos`)};
   }else if(has(/입고|매입|구매|purchas|inbound|receiv(ed|ing)|compras?|entradas?/i)){
@@ -5684,7 +5696,7 @@ function runCmd(text,lang,noAI){
     else A={title:L('잘 모르겠어요'),period:`"${t}"`,examples:1,say:S('잘 모르겠어요. 예시처럼 말씀해 주세요',"Sorry, I didn't catch that. Try one of the examples",'Perdón, no entendí. Prueba con uno de los ejemplos')};
   }
   if(A&&/월별|추이|흐름|monthly|trend|por mes|mensual/i.test(t)&&['outbound','inbound','cash'].includes(A.go)){
-    const T=TODAY_D,src=A.go==='outbound'?DB.outbound:A.go==='inbound'?DB.inbound:DB.cash.filter(r=>r.type==='출금'),f=A.go==='cash'?M('amount'):lineAmt;
+    const T=TODAY_D,src=A.go==='outbound'?OBS():A.go==='inbound'?DB.inbound:DB.cash.filter(r=>r.type==='출금'),f=A.go==='cash'?M('amount'):lineAmt;
     A.bars=Array.from({length:12},(_,i)=>{const d=new Date(T.getFullYear(),T.getMonth()-11+i,1),p={start:ds(d),end:ds(new Date(d.getFullYear(),d.getMonth()+1,0))};return [`${String(d.getFullYear()).slice(2)}.${pad(d.getMonth()+1)}`,sumBy(src.filter(r=>inP(r,p)),f)]});
     A.by=null;A.period=S('최근 12개월','Last 12 months','Últimos 12 meses');A.title=CL==='ko'?'월별 '+A.title:`${A.title} · ${S('','Monthly','Mensual')}`;
     const lastB=A.bars[A.bars.length-2];A.say=S(`월별 추이를 띄웠습니다. 지난 달은 ${plain(lastB[1])} 페소입니다`,`Here is the monthly trend. Last month was ${plain(lastB[1])} pesos`,`Aquí está la tendencia mensual. El mes pasado fue de ${plain(lastB[1])} pesos`)}
@@ -5737,7 +5749,7 @@ function aiSnapshot(){
   const T=TODAY_D,y=T.getFullYear(),m=T.getMonth(),mp=(yy,mm)=>({start:ds(new Date(yy,mm,1)),end:ds(new Date(yy,mm+1,0))}),r0=v=>Math.round(+v||0);
   const inc=p=>{try{const I=income(p);return {매출:r0(I.sales),매출원가:r0(I.cogs),매출총이익:r0(I.gross),판관비:r0(I.sga),영업이익:r0(I.op)}}catch(e){return null}};
   const thisM={start:ds(new Date(y,m,1)),end:TODAY}, lastM=mp(m?y:y-1,(m+11)%12);
-  const months=Array.from({length:12},(_,i)=>{const d=new Date(y,m-11+i,1),p=mp(d.getFullYear(),d.getMonth());return {월:p.start.slice(0,7),매출:r0(sumBy(DB.outbound.filter(r=>inP(r,p)),lineAmt)),입고:r0(sumBy(DB.inbound.filter(r=>inP(r,p)),lineAmt)),지출:r0(sumBy(DB.cash.filter(r=>inP(r,p)&&r.type==='출금'),M('amount')))}});
+  const months=Array.from({length:12},(_,i)=>{const d=new Date(y,m-11+i,1),p=mp(d.getFullYear(),d.getMonth());return {월:p.start.slice(0,7),매출:r0(sumBy(OBS().filter(r=>inP(r,p)),lineAmt)),입고:r0(sumBy(DB.inbound.filter(r=>inP(r,p)),lineAmt)),지출:r0(sumBy(DB.cash.filter(r=>inP(r,p)&&r.type==='출금'),M('amount')))}});
   const E=DB.employees.filter(e=>empActive(e,TODAY));
   const S_={기준일:TODAY,통화:'MXN(페소). 달러 계좌는 USD 금액도 표시',환율_USD_MXN:FX(),
     은행잔고:bankStat(TODAY).map(x=>({계좌:x.b.name,통화:x.b.cur||'MXN',잔고_MXN:r0(x.cur),잔고_원통화:r0(x.cur/rate(x.b.cur||'MXN')),오늘입금:r0(x.i),오늘출금:r0(x.o)})),
@@ -5745,8 +5757,8 @@ function aiSnapshot(){
     미수금:DB.ar.filter(r=>arBal(r)>0.5).sort((a,b)=>arBal(b)-arBal(a)).slice(0,40).map(r=>({고객:r.customer,잔액:r0(arBal(r)),발생일:r.date,만기:r.due||''})),
     미지급금:DB.ap.filter(r=>apBal(r)>0.5).sort((a,b)=>apBal(b)-apBal(a)).slice(0,40).map(r=>({거래처:r.vendor,계정:r.account||r.cat||'',품목:r.item||'',잔액:r0(apBal(r)),만기:r.due||''})),
     지출_이번달_계정별:topBy(DB.cash.filter(r=>inP(r,thisM)&&r.type==='출금'),'cat',M('amount'),12).map(([k,v])=>({계정:k,금액:r0(v)})),
-    매출_이번달_고객별:topBy(DB.outbound.filter(r=>inP(r,thisM)),'customer',lineAmt,10).map(([k,v])=>({고객:k,금액:r0(v)})),
-    매출_올해_제품별:topBy(DB.outbound.filter(r=>r.date>=`${y}-01-01`),'product',lineAmt,10).map(([k,v])=>({제품:k,금액:r0(v)})),
+    매출_이번달_고객별:topBy(OBS().filter(r=>inP(r,thisM)),'customer',lineAmt,10).map(([k,v])=>({고객:k,금액:r0(v)})),
+    매출_올해_제품별:topBy(OBS().filter(r=>r.date>=`${y}-01-01`),'product',lineAmt,10).map(([k,v])=>({제품:k,금액:r0(v)})),
     생산_이번달:(()=>{const R=DB.production.filter(r=>inP(r,thisM)),pl=sumBy(R,'plan'),ac=sumBy(R,'actual');return {계획:pl,실적:ac,달성률:pl?Math.round(ac/pl*1000)/10+'%':'-'}})(),
     인원:{재직:E.length,부서별:Object.fromEntries(DEPTS.map(d=>[d,E.filter(e=>e.dept===d).length]).filter(x=>x[1]))},
     급여_지난달총지급:r0(sumBy(DB.payroll.filter(r=>inP(r,lastM)),payGross))};
@@ -5865,7 +5877,7 @@ function dataOverview(){
   const T=TODAY_D,y=T.getFullYear(),m=T.getMonth(),P={start:ds(new Date(y,m,1)),end:TODAY},I=(()=>{try{return income(P)}catch(e){return {sales:0,op:0}}})();
   const st=bankStat(TODAY),cash=sumBy(st,x=>x.cur),ar=DB.ar.filter(r=>arBal(r)>0.5),ap=DB.ap.filter(r=>apBal(r)>0.5),E=DB.employees.filter(e=>empActive(e,TODAY));
   const months=Array.from({length:6},(_,i)=>{const d=new Date(y,m-5+i,1),p={start:ds(d),end:ds(new Date(d.getFullYear(),d.getMonth()+1,0))};
-    return [`${String(d.getFullYear()).slice(2)}.${pad(d.getMonth()+1)}`,sumBy(DB.outbound.filter(r=>inP(r,p)),lineAmt)]});
+    return [`${String(d.getFullYear()).slice(2)}.${pad(d.getMonth()+1)}`,sumBy(OBS().filter(r=>inP(r,p)),lineAmt)]});
   return {title:S('YSM 자료','YSM data','Datos YSM'),period:asOfL(TODAY),pin:1,go:'dash-all',
     big:[[S('현금 잔액','Cash','Efectivo'),money(cash)],[S('이번 달 매출','Sales this month','Ventas del mes'),money(I.sales)],[S('이번 달 영업이익','Operating profit','Utilidad de operación'),money(I.op)],
       [L('재직 인원'),String(E.length)],[L('미수 잔액'),money(sumBy(ar,arBal))],[L('미지급 잔액'),money(sumBy(ap,apBal))]],
@@ -6049,7 +6061,7 @@ function bkUpload(){const i=document.createElement('input');i.type='file';i.acce
   if(BK.ok)await bkSync();try{renderNav()}catch(e){}})();
 /* ---------- Claude 자료함: PC 폴더(예: 바탕화면\work\YSM 자료함)와 그 하위 폴더에 Claude가 넣어 둔 *.ysm.json을 읽어 자료에 바로 반영 ----------
    파일 형식: {"app":"YSM SAP inbox","rows":{"ap":[{...}],"ar":[...],"cash":[...],"ped":[...]}} · 반영한 파일은 "반영완료" 하위 폴더로 옮김 · CFDI UUID가 이미 있으면 건너뜀 */
-const IB={h:null,ok:false,name:'',busy:false,last:null},IB_MODS=['ap','ar','cash','ped','inbound','outbound','hq','paid','loans','assets','vatref'];
+const IB={h:null,ok:false,name:'',busy:false,last:null},IB_MODS=['ap','ar','cash','ped','inbound','outbound','production','hq','paid','loans','assets','vatref'];
 async function ibConnect(){if(!window.showDirectoryPicker){toast('이 브라우저는 폴더 연결을 지원하지 않습니다. Chrome이나 Edge에서 열어 주세요');return}
   try{const h=await showDirectoryPicker({id:'ysm-inbox',mode:'readwrite'});if((await h.requestPermission({mode:'readwrite'}))!=='granted')return;IB.h=h;IB.ok=true;IB.name=h.name;await bkIDB('readwrite',st=>st.put(h,'ib'));toast(`Claude 자료함(${h.name})을 연결했습니다`);await ibScan(false);renderNav()}
   catch(e){if(e&&e.name!=='AbortError')toast('폴더 연결 실패: '+(e.message||e))}}
@@ -6186,7 +6198,7 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(j&&!isX&&j.opening&&validD(j.opening.date)){DB.opening=j.opening;by.fs=(by.fs||0)+1;n++;calcReset();j.rows=j.rows||{}}
       // apSync: 지우기(del)와 새 건을 함께 담은 외상매입 교체 파일 (예전 버전은 이 키를 모르므로 손대지 않고 남겨 둠)
       if(j&&!isX&&Array.isArray(j.apSync))j.rows=Object.assign({},j.rows,{ap:j.apSync});
-      if(!j||!j.rows)continue;files++;let k=0;IB_MODS.forEach(mod=>(j.rows[mod]||[]).forEach(x=>{const a=ibAdd(mod,x);k+=a;if(a)by[mod]=(by[mod]||0)+a}));n+=k;
+      if(!j||!j.rows)continue;files++;let k=0;IB_MODS.forEach(mod=>(j.rows[mod]||[]).forEach(x=>{const a=ibAdd(mod,x);k+=a;if(a)by[mod]=(by[mod]||0)+a}));n+=k;if(by.outbound)obkInit();
       (DB.inboxLog=DB.inboxLog||[]).unshift({file:path+nm,at:new Date().toISOString(),n:k});DB.inboxLog=DB.inboxLog.slice(0,50);
       try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(txt);await t.close();await dir.removeEntry(nm)}catch(_){}}};
   try{try{await ibXmlRepair()}catch(_){}await walk(IB.h,'',0);
@@ -6212,7 +6224,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261209-092335';let VER_NEW=false;
+const APP_VER='20261209-093507';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6301,7 +6313,7 @@ function toast(msg,action){
 }
 
 /* ---------- events ---------- */
-function go(id){Object.keys(SEL).forEach(k=>delete SEL[k]);let tab=null;if(id==='dash-rep')id='repw';if(MODS[id]&&MODS[id].tab){tab=UI.dtab=MODS[id].tab;id='dash-all'}if(!MODS[id])return;UI.mod=id;UI.q='';UI.rowAll={};saveUI();render();closeSide();window.scrollTo(0,0);
+function go(id){Object.keys(SEL).forEach(k=>delete SEL[k]);const ok_=rngKey(),or_=UI.rng[ok_],jmp_=!or_||or_.s!==UI.rs||or_.e!==UI.re;let tab=null;if(id==='dash-rep')id='repw';if(MODS[id]&&MODS[id].tab){tab=UI.dtab=MODS[id].tab;id='dash-all'}if(!MODS[id])return;UI.mod=id;if(jmp_&&or_)rngSave();else rngLoad();UI.q='';UI.rowAll={};saveUI();render();closeSide();window.scrollTo(0,0);
   if(tab){const el=document.querySelector('.dtabs');if(el)el.scrollIntoView({block:'start'})}}
 document.addEventListener('click',e=>{
   if(e.target.classList.contains('modal-bg')){closeModal();return}
@@ -6369,7 +6381,7 @@ document.addEventListener('click',e=>{
   if(d.doimport){const nf=(imp&&imp.fills||[]).length;if(!imp||!imp.rows||(!imp.rows.length&&!nf))return;const m=MODS[imp.mod],n=imp.rows.length;imp.rows.forEach(r=>delete r.autoAcc);DB[m.data].unshift(...imp.rows);if(imp.mod==='bom')DB.production.forEach(x=>{if(x.pn)prodNorm(x)});
     (imp.fills||[]).forEach(f=>{const x=DB[m.data].find(r=>r.id===f.id);if(x){x.folio=f.folio;x.factura='발행'}});
     // rows dated outside the shown period: widen the period so the new rows appear in 상세 내역
-    let wid='';const um=MODS[UI.mod];if(um&&!um.monthNav&&!um.toolbar&&m.dated){const ds_=imp.rows.map(r=>r.date).filter(validD).sort();if(ds_.length&&(ds_[0]<UI.rs||ds_[ds_.length-1]>UI.re)){UI.rs=ds_[0]<UI.rs?ds_[0]:UI.rs;UI.re=ds_[ds_.length-1]>UI.re?ds_[ds_.length-1]:UI.re;saveUI();wid=` · 기간을 ${UI.rs} ~ ${UI.re}로 넓혔습니다`}}
+    let wid='';const um=MODS[UI.mod];if(um&&!um.monthNav&&!um.toolbar&&m.dated){const ds_=imp.rows.map(r=>r.date).filter(validD).sort();if(ds_.length&&(ds_[0]<UI.rs||ds_[ds_.length-1]>UI.re)){UI.rs=ds_[0]<UI.rs?ds_[0]:UI.rs;UI.re=ds_[ds_.length-1]>UI.re?ds_[ds_.length-1]:UI.re;rngSave();saveUI();wid=` · 기간을 ${UI.rs} ~ ${UI.re}로 넓혔습니다`}}
     save();imp=null;closeModal();renderMain();toast(`${n?`${n}건을 등록했습니다`:''}${n&&nf?' · ':''}${nf?`${nf}건 Factura 번호를 채웠습니다`:''}${wid}`);return}
   if(d.cons){const s=Array.isArray(UI.cons)?UI.cons:(DB.entities||[]).map(e=>e.id),i=s.indexOf(d.cons);if(i>=0)s.splice(i,1);else s.push(d.cons);UI.cons=s;saveUI();renderMain();return}
   if(d.editrow){modal={type:'edit',mod:d.m,id:d.editrow};renderModal();return}
@@ -6432,7 +6444,7 @@ document.addEventListener('click',e=>{
   if(d.group){UI.open[d.group]=UI.open[d.group]===false;saveUI();renderNav();return}
   if(d.allgroups){GROUPS.forEach(g=>{UI.open[g.id]=d.allgroups==='open';(g.subs||[]).forEach(x=>UI.open[x.id]=d.allgroups==='open')});saveUI();renderNav();return}
   if(d.mod&&t.closest('#nav')){go(d.mod);return}
-  if(d.preset){[UI.rs,UI.re]=presetRange(d.preset);saveUI();renderMain();return}
+  if(d.preset){[UI.rs,UI.re]=presetRange(d.preset);rngSave();saveUI();renderMain();return}
   if(d.cfx){UI.cfx=UI.cfx||{};UI.cfx[d.cfx]=!UI.cfx[d.cfx];saveUI();renderMain();return}
   if(d.loanimp){const L=DB.loans.map(r=>[r,loanImplied(r)]).filter(([r,v])=>v&&Math.abs(v.rate-(+r.rate||0))>=0.0001);
     if(!L.length){toast('이자 지급 내역으로 역산할 차입금이 없거나 이미 같은 이자율입니다');return}
@@ -6545,8 +6557,8 @@ document.addEventListener('change',e=>{
   if(t.id==='impFile'){if(t.files&&t.files[0])parseImport(t.files[0],modal.mod);return}
   if(t.dataset&&t.dataset.selrow){const S=selOf(t.dataset.selrow);if(t.checked)S.add(t.value);else S.delete(t.value);syncSel();return}
   if(t.dataset&&t.dataset.selall){const id=t.dataset.selall,S=selOf(id),tb=t.closest('table');tb.querySelectorAll('[data-selrow]').forEach(x=>{x.checked=t.checked;if(t.checked)S.add(x.value);else S.delete(x.value)});syncSel();return}
-  if(t.dataset&&t.dataset.range){if(validD(t.value)){if(t.dataset.range==='s')UI.rs=t.value;else UI.re=t.value;if(UI.rs>UI.re)[UI.rs,UI.re]=[UI.re,UI.rs];saveUI();renderMain()}return}
-  if(t.id==='rangeStart'||t.id==='rangeEnd'){if(validD(t.value)){if(t.id==='rangeStart')UI.rs=t.value;else UI.re=t.value;if(UI.rs>UI.re)[UI.rs,UI.re]=[UI.re,UI.rs];saveUI();renderMain()}return}
+  if(t.dataset&&t.dataset.range){if(validD(t.value)){if(t.dataset.range==='s')UI.rs=t.value;else UI.re=t.value;if(UI.rs>UI.re)[UI.rs,UI.re]=[UI.re,UI.rs];rngSave();saveUI();renderMain()}return}
+  if(t.id==='rangeStart'||t.id==='rangeEnd'){if(validD(t.value)){if(t.id==='rangeStart')UI.rs=t.value;else UI.re=t.value;if(UI.rs>UI.re)[UI.rs,UI.re]=[UI.re,UI.rs];rngSave();saveUI();renderMain()}return}
   if(t.id==='krw'){DB.settings.krw=parseFloat(t.value)||75;save();renderMain();return}
   if(t.dataset&&t.dataset.krwfix){const [y,k]=t.dataset.krwfix.split('|'),S=DB.settings,F=S.krwFix=S.krwFix||JSON.parse(JSON.stringify(KRW_FIX0));(F[y]=F[y]||{})[k]=parseFloat(t.value)||'';save();renderMain();return}
   if(t.id==='fx'){DB.settings.fx=parseFloat(t.value)||18.5;syncOpenCash();save();renderMain();return}
