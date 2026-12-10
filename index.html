@@ -4550,6 +4550,22 @@ async function clXls(){const L=await xlsStyleLib()||window.XLSX;if(!L){toast('�
     ...CL_ROWS.map(([key,lv,lab])=>[lv?'':lab,lv?lab:'',...cols.flatMap((m,i)=>{const c=m===cm?clChg(m,cols[i-1],key):null,x=m===cm?[c==null?'':c,clNoteOf(m.ym,key)]:[];return m.v[key]==null?['','',...x.map(()=>'')]:[Math.round(m.v[key]),m.v.sales?m.v[key]/m.v.sales:0,...x]})])];
   const CW=[];cols.forEach(m=>{CW.push('a','p');if(m===cm)CW.push('c','t')});
   const ws=L.utils.aoa_to_sheet(aoa),F={name:'맑은 고딕',sz:9},bd={style:'thin',color:{rgb:'D0D5DD'}},B={top:bd,bottom:bd,left:bd,right:bd},rg=L.utils.decode_range(ws['!ref']);
+  // 수식 (사용자 2026-12-10): 합계 행·비율·전월비·누계를 엑셀 수식으로. 수식 결과가 앱 금액과 3원(누계 100원) 넘게 다르면 값으로 둠
+  {const E=L.utils.encode_cell,RI={},CS=[];CL_ROWS.forEach(([k],i)=>RI[k]=5+i);let cc=2;cols.forEach(m=>{CS.push(cc);cc+=m===cm?4:2});
+    const FX={mat:'purch+out+beg-end',labor:'reg+svc',ovh:'dep+pow+sup+rep+log+fix+var',gross:'sales+bscrap-mat-labor-ovh',sga:'sw+slog+sfix+svar',op:'gross-sga',net:'op+finInc-finExp'};
+    const ref=(k,c)=>E({r:RI[k],c}),num=(k,c)=>{const x=ws[ref(k,c)];return x&&x.t==='n'?x.v:null};
+    const mi=cols.map((m,i)=>i).filter(i=>!cols[i].tot);
+    cols.forEach((m,i)=>{const c=CS[i];
+      CL_ROWS.forEach(([k])=>{const cl=ws[ref(k,c)];if(!cl||cl.t!=='n')return;let f=null,val=null;
+        if(m.tot){const cs=mi.map(j=>CS[j]).filter(cj=>num(k,cj)!=null);if(!cs.length)return;
+          if(k==='beg'){f=ref(k,cs[0]);val=num(k,cs[0])}else if(k==='end'){f=ref(k,cs[cs.length-1]);val=num(k,cs[cs.length-1])}
+          else{f=`SUM(${cs.map(cj=>ref(k,cj)).join(',')})`;val=cs.reduce((t,cj)=>t+num(k,cj),0)}}
+        else if(FX[k]){const parts=FX[k].match(/[+-]?[A-Za-z]+/g);if(parts.some(t=>num(t.replace(/^[+-]/,''),c)==null))return;
+          f=parts.map((t,j)=>{const sg=t[0]==='-'?'-':j?'+':'',kk=t.replace(/^[+-]/,'');return sg+ref(kk,c)}).join('');
+          val=parts.reduce((t,x)=>t+(x[0]==='-'?-1:1)*num(x.replace(/^[+-]/,''),c),0)}
+        if(f!=null&&Math.abs(val-cl.v)<=(m.tot?100:3)){cl.f=f;cl.v=val}});
+      CL_ROWS.forEach(([k])=>{const a=ref(k,c),p=E({r:RI[k],c:c+1});if(ws[a]&&ws[a].t==='n'&&ws[p]&&ws[p].t==='n')ws[p].f=`IF(${ref('sales',c)}=0,0,${a}/${ref('sales',c)})`;
+        if(m===cm&&i>0){const q=E({r:RI[k],c:c+2}),pv=ref(k,CS[i-1]);if(ws[q]&&ws[q].t==='n')ws[q].f=`IF(${pv}=0,"",(${a}-${pv})/ABS(${pv}))`}})})}
   let c0=2;ws['!merges']=[{s:{r:3,c:0},e:{r:4,c:1}},...cols.map(m=>{const w=m===cm?4:2,r={s:{r:3,c:c0},e:{r:3,c:c0+w-1}};c0+=w;return r})];
   ws['!cols']=[{wch:16},{wch:16},...CW.map(t=>({wch:t==='a'?15:t==='t'?50:7}))];
   for(let R=0;R<=rg.e.r;R++)for(let C=0;C<=rg.e.c;C++){const a=L.utils.encode_cell({r:R,c:C});if(R<3){if(ws[a])ws[a].s={font:Object.assign({},F,R===0?{bold:true}:{})};continue}
@@ -6499,7 +6515,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261210-132540';let VER_NEW=false;
+const APP_VER='20261210-144503';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
