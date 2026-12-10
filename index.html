@@ -1567,9 +1567,11 @@ const payIn=depts=>{const g=depts===MFG_DEPTS?'mfg':depts===SGA_DEPTS?'sga':null
 // IMSS·INFONAVIT cédula는 부서 합계만 있으므로, 같은 달·같은 부서 급여의 제조/판관 지급액 비율로 나눔 (급여 자료가 없으면 부서 기준)
 let CEDF=null;function cedMf(x){if(!CEDF){CEDF=new Map();(DB.payroll||[]).forEach(r=>{const g=payG(r);if(!g)return;const k=String(r.date||'').slice(0,7)+'|'+r.dept;const o=CEDF.get(k)||{mfg:0,sga:0};o[g]+=payGross(r);CEDF.set(k,o)});setTimeout(()=>{CEDF=null},0)}
   const o=CEDF.get(x.ym+'|'+x.dept);if(o&&o.mfg+o.sga>0)return o.mfg/(o.mfg+o.sga);return MFG_DEPTS.includes(x.dept)?1:SGA_DEPTS.includes(x.dept)?0:null}
-// 회사부담금 IMSS·RCV(SAR)·INFONAVIT·ISN (사용자 2026-12-08): 계정은 복리후생비 (회사부담) 하나, 급여 부서에 따라 제조(제조경비) / 판관으로 나눔
+// 회사부담금 IMSS·RCV(SAR)·INFONAVIT·ISN: 계정은 복리후생비 (회사부담) 하나
 const erPart=(r,CV)=>{const g=f=>cvx(CV,r.date,f)?0:mx(r,f);return g('imssPat')+g('rcv')+g('infPat')+mx(r,'isn')};
-function erSplit(p){const CV=cedCov();let mfg=0,sga=0;(DB.payroll||[]).forEach(r=>{if(!inP(r,p))return;const g=payG(r),v=erPart(r,CV);if(g==='mfg')mfg+=v;else if(g==='sga')sga+=v});cedRows(p).forEach(x=>{const f=cedMf(x),v=x.imssPat+x.rcv+x.infPat;if(f==null)return;mfg+=v*f;sga+=v*(1-f)});return {mfg,sga}}
+// 제조/판관 배분은 closing book 기준 (사용자 2026-12-10): IMSS 사업주분 = 제조, RCV(SAR)·INFONAVIT 5%·ISN = 판관 (급여 유형·부서와 무관)
+const erMS=(r,CV)=>{const g=f=>cvx(CV,r.date,f)?0:mx(r,f);return {mfg:g('imssPat'),sga:g('rcv')+g('infPat')+mx(r,'isn')}};
+function erSplit(p){const CV=cedCov();let mfg=0,sga=0;(DB.payroll||[]).forEach(r=>{if(!inP(r,p)||!payG(r))return;const v=erMS(r,CV);mfg+=v.mfg;sga+=v.sga});cedRows(p).forEach(x=>{mfg+=x.imssPat;sga+=x.rcv+x.infPat});return {mfg,sga}}
 // labor cost by department: payroll records (gross + employer contributions) when the period has any; otherwise daily wage × days
 function laborCost(depts,p){
   const all=(DB.payroll||[]).filter(r=>inP(r,p));
@@ -2582,9 +2584,9 @@ function ledgerData(p){
   Object.keys(DB.ship||{}).forEach(ym=>{const e=crYmEnd(ym);if(!inP({date:e},p))return;const C=crClose(ym);if(Math.abs(C.accMx)>0.005)post(acc('매출','제품매출','cr'),e,0,C.accMx,{src:'carry',rid:'',memo:`${ym} Factura 미발행 매출 (출고 − Factura, US$ ${plain(C.acc)})`,party:'생산팀 출고 실적',ctr:'미청구 매출채권'})});
   Object.keys(DB.ship||{}).forEach(ym=>crRev(ym).L.forEach(x=>{if(!x.mx||!inP(x.r,p))return;post(acc('매출','제품매출','cr'),x.r.date,x.mx,0,{src:'carry',rid:x.r.id,memo:`${ym} Factura 미발행 매출 상계 (Factura ${x.r.folio||''}, US$ ${plain(x.take)})`,party:x.r.customer||'',ctr:'미청구 매출채권'})}));
   DB.inbound.forEach(r=>{if(!inP(r,p)||r.check==='반품')return;const v=lineAmt(r)+(+r.igi||0)+(+r.dta||0);post(acc('제조원가','원·부재료 매입 (입고)','dr'),r.date,v,0,{src:'inbound',rid:r.id,memo:(r.kind?r.kind+' · ':'')+(r.item||''),party:r.vendor||'',ctr:'외상매입금 (외상매입 화면)',fc:fc(r,(+r.qty||0)*(+r.price||0))})});
-  const PG=new Map(),LCV=cedCov();(DB.payroll||[]).forEach(r=>{if(!inP(r,p))return;const pg=payG(r),g=pg==='mfg'?'제조원가':pg==='sga'?'판매비와관리비':null;if(!g)return;const k=g+'|'+r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PG.get(k);if(!x)PG.set(k,x={g,date:r.date,lab:[r.ptype,r.per].filter(Boolean).join(' ')||'급여',n:new Set(),w:0,si:0,so:0});x.n.add(r.emp);x.w+=payGross(r);x.si+=erPart(r,LCV)});
-  cedRows(p).forEach(c=>{const f=cedMf(c);if(f==null)return;[['제조원가',f],['판매비와관리비',1-f]].forEach(([g,w])=>{if(!(w>0))return;const k=g+'|ced|'+c.date+'|'+c.kind;let x=PG.get(k);if(!x)PG.set(k,x={g,date:c.date,lab:c.ym+(c.kind==='inf'?' INFONAVIT·RCV':' IMSS')+' cédula',n:new Set(),w:0,si:0,so:0});x.si+=(c.imssPat+c.rcv+c.infPat)*w})});
-  PG.forEach(x=>{const o={src:'payroll',memo:x.n.size?`${x.lab} · ${x.n.size}명`:x.lab,party:'',ctr:'급여지급내역'};post(acc(x.g,x.g==='제조원가'?'노무비 (급여)':'급여','dr'),x.date,x.w,0,o);if(x.si)post(acc(x.g,'복리후생비 (회사부담)','dr'),x.date,x.si,0,Object.assign({},o,{ctr:'회사부담금 IMSS·RCV·Infonavit·ISN'}))});
+  const PG=new Map(),LCV=cedCov();(DB.payroll||[]).forEach(r=>{if(!inP(r,p))return;const pg=payG(r),g=pg==='mfg'?'제조원가':pg==='sga'?'판매비와관리비':null;if(!g)return;const lab=[r.ptype,r.per].filter(Boolean).join(' ')||'급여',G=gg=>{const k=gg+'|'+r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PG.get(k);if(!x)PG.set(k,x={g:gg,date:r.date,lab,n:new Set(),w:0,si:0,so:0});return x},x=G(g),E=erMS(r,LCV);x.n.add(r.emp);x.w+=payGross(r);if(E.mfg)G('제조원가').si+=E.mfg;if(E.sga)G('판매비와관리비').si+=E.sga});
+  cedRows(p).forEach(c=>{[['제조원가',c.imssPat],['판매비와관리비',c.rcv+c.infPat]].forEach(([g,w])=>{if(!(w>0))return;const k=g+'|ced|'+c.date+'|'+c.kind;let x=PG.get(k);if(!x)PG.set(k,x={g,date:c.date,lab:c.ym+(c.kind==='inf'?' INFONAVIT·RCV':' IMSS')+' cédula',n:new Set(),w:0,si:0,so:0});x.si+=w})});
+  PG.forEach(x=>{const o={src:'payroll',memo:x.n.size?`${x.lab} · ${x.n.size}명`:x.lab,party:'',ctr:'급여지급내역'};if(x.w)post(acc(x.g,x.g==='제조원가'?'노무비 (급여)':'급여','dr'),x.date,x.w,0,o);if(x.si)post(acc(x.g,'복리후생비 (회사부담)','dr'),x.date,x.si,0,Object.assign({},o,{ctr:'회사부담금 IMSS·RCV·Infonavit·ISN'}))});
   // 급여 예수금·회사부담금 발생 (운영 시작 전달 급여부터, 회차별로 묶음)
   const PQ=new Map(),pf=payAccFrom();(DB.payroll||[]).forEach(r=>{if(!validD(r.date)||r.date>p.end)return;const v=payAccOf(r,LCV);if(!v)return;const k=r.date+'|'+(r.ptype||'')+'|'+(r.per||'');let x=PQ.get(k);if(!x)PQ.set(k,x={date:r.date,lab:[r.ptype,r.per].filter(Boolean).join(' ')||'급여',wh:0,ss:0,isn:0});x.wh+=v.wh;x.ss+=v.ss;x.isn+=v.isn||0});
   taxAdjRows().forEach(a=>{if(a.date>p.end)return;const o={src:'payroll',party:'SAT',ctr:a.decl?'세금 신고서':'외상매입 원천징수'};if(a.isr||a.other)post(acc('부채','예수금','cr'),a.date,0,a.isr+a.other,Object.assign({memo:a.ym+(a.decl?' 신고 기준 조정 (급여 ISR '+plain(a.isr)+' · 용역 ISR·IVA Ret '+plain(a.other)+')':' 용역·운송 ISR·IVA Ret')},o));if(a.isn)post(acc('부채','미지급 급여세','cr'),a.date,0,a.isn,Object.assign({},o,{party:'주정부',memo:a.ym+' ISN 신고 기준 조정'}))});
@@ -6487,7 +6489,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261210-113343';let VER_NEW=false;
+const APP_VER='20261210-115156';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
