@@ -2817,12 +2817,25 @@ function krEditModal(){const K=KR(),M=K.mon[krYm()],e=K.emps.find(x=>x.id===moda
   const n=(k,l,v,ph)=>`<label>${l}<input class="knum" name="${k}" value="${v===''||v==null?'':v}" style="text-align:right"${ph?` placeholder="${ph}"`:''}></label>`;
   return `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><form data-krform="${esc(e.id)}"><header><h3 id="mt">${esc(e.name)} · ${esc(+krYm().slice(5)+'월')} 지급내역 수정</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
     <div class="mbody"><div class="form">
-      ${n('reg','고정급여 NET-MXN',x.reg)}${n('var','변동수당 NET-MXN',x.vr||'')}${n('ded','공제 · 입금계좌 통화 (US$ 계좌면 USD, Peso 계좌면 MXN)',x.ded||'')}
+      ${n('reg','고정급여 NET-MXN',x.reg)}${n('var','변동수당 NET-MXN',x.vr||'')}${n('ded',x.cur==='USD'?'공제 (USD · US$ 계좌)':'공제 (MXN · Peso 계좌)',x.ded||'')}
       ${n('krw','원화 (KRW) · 비우면 자동',x.man?x.krw:'','자동 '+nf0.format(x.auto))}
       <label style="grid-column:1/-1">입금계좌<select name="acct">${opts||'<option value="">계좌 없음</option>'}</select></label>
       <label style="grid-column:1/-1">비고<input name="note" value="${esc(x.r.note||'')}" placeholder="비고"></label></div>
+      <div data-krsum="1" style="margin-top:10px">${krSumHTML(e,M,{reg:x.reg,var:x.vr,ded:x.ded,krw:x.man?x.krw:'',acct:x.r.acct})}</div>
       <p class="note" style="margin:8px 0 0">공제는 입금계좌 통화로 넣습니다 · Peso 계좌: 급여 합계 = 고정급여 + 변동수당 − 공제(MXN) · US$ 계좌: 지급액 = USD − 공제(USD)</p></div>
     <footer><button type="button" class="btn" data-close="1">취소</button><button type="submit" class="btn primary">저장</button></footer></form></div></div>`}
+// 수정 창 계산 미리보기 (사용자 2026-12-10): US$ 계좌를 고르면 급여를 달러로 보여주고, 공제(USD)를 넣으면 지급액을 바로 계산
+function krSumHTML(e,M,v){const reg=krNum(v.reg),vr=krNum(v.var),ded=krNum(v.ded),a=krAcc(e,v.acct),cur=a?a.cur:'MXN',km=+M.krwMxn||0,ku=+M.krwUsd||0;
+  const auto=Math.round((reg+Math.max(vr,0))*km),krw=String(v.krw??'').trim()===''?auto:krNum(v.krw),usd=ku?Math.round(krw/ku*100)/100:0,mxn=Math.round((reg+vr)*100)/100;
+  const R=(l,x,b)=>`<div style="display:flex;justify-content:space-between;gap:12px;padding:3px 0${b?';font-weight:700;border-top:1px solid var(--line);margin-top:4px;padding-top:6px':''}"><span>${l}</span><span class="n">${x}</span></div>`;
+  return `<div style="background:var(--surface-2);border-radius:8px;padding:10px 12px;font-size:13px">`+(cur==='USD'
+    ?R('급여 (MXN)',nf2.format(mxn))+R(`원화 환산 (1 MXN = ${km}원)`,nf0.format(krw)+'원')+R(`달러 급여 (1 USD = ${ku}원)`,'US$ '+nf2.format(usd))+R('공제 (USD)','− US$ '+nf2.format(ded))+R('지급액 (US$ 계좌)','US$ '+nf2.format(Math.round((usd-ded)*100)/100),1)
+    :R('고정급여 + 변동수당 (MXN)',nf2.format(mxn))+R('공제 (MXN)','− '+nf2.format(ded))+R('지급액 (Peso 계좌)','MXN '+nf2.format(Math.round((mxn-ded)*100)/100),1)+R('원화 (본사 기준)',nf0.format(krw)+'원'))+`</div>`}
+document.addEventListener('input',e=>krSumUpd(e));document.addEventListener('change',e=>krSumUpd(e));
+function krSumUpd(ev){const f=ev.target&&ev.target.closest&&ev.target.closest('form[data-krform]');if(!f)return;const K=KR(),M=K.mon[krYm()],e=K.emps.find(x=>x.id===f.dataset.krform),box=f.querySelector('[data-krsum]');if(!M||!e||!box)return;
+  const g=k=>(f.querySelector(`[name="${k}"]`)||{}).value??'',a=krAcc(e,g('acct')),lab=f.querySelector('[name="ded"]');
+  if(lab&&lab.parentNode&&lab.parentNode.firstChild&&lab.parentNode.firstChild.nodeType===3)lab.parentNode.firstChild.nodeValue=a&&a.cur==='USD'?'공제 (USD · US$ 계좌)':'공제 (MXN · Peso 계좌)';
+  box.innerHTML=krSumHTML(e,M,{reg:g('reg'),var:g('var'),ded:g('ded'),krw:g('krw'),acct:g('acct')})}
 document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset||!f.dataset.krform)return;e.preventDefault();const M=KR().mon[krYm()],r=M&&(M.rows||{})[f.dataset.krform];if(!r)return;
   const g=k=>(f.querySelector(`[name="${k}"]`)||{}).value??'';r.reg=krNum(g('reg'));r.var=krNum(g('var'));r.ded=krNum(g('ded'));r.krw=String(g('krw')).trim()===''?'':krNum(g('krw'));r.acct=g('acct');r.note=String(g('note')).trim();
   save();closeModal();renderMain();toast('지급내역을 저장했습니다')});
@@ -6515,7 +6528,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261210-144503';let VER_NEW=false;
+const APP_VER='20261210-145037';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
