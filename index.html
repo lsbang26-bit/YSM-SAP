@@ -4316,7 +4316,7 @@ function mgDetailHTML(ym,i){const G=mgG(ym);if(!G)return '';const P=G.pl,r=P.row
   const sec=/2$/.test(key)?' (판관비)':['물류비','기타'].includes(key)?' (제조경비)':'';
   return `<div class="modal-bg"><div class="modal lg" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">${esc(r[0])}${sec} · ${esc(G.label||ym)}</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
     <div class="mbody" style="display:grid;gap:12px">
-      ${r[4]?`<div style="border-left:3px solid var(--warn,#E9730C);background:color-mix(in srgb,var(--warn,#E9730C) 8%,transparent);padding:8px 12px;border-radius:6px"><b>메모</b><br>${esc(r[4]).replace(/\n/g,'<br>')}</div>`:''}
+      ${r[4]?`<div style="border-left:3px solid var(--warn,#E9730C);background:color-mix(in srgb,var(--warn,#E9730C) 8%,transparent);padding:8px 12px;border-radius:6px"><b>메모</b><br>${mgCol(esc(r[4])).replace(/\n/g,'<br>')}</div>`:''}
       <div class="tw"><table class="tight"><thead><tr>${C.map(c=>`<th class="n">${esc(c)}</th>`).join('')}</tr></thead><tbody><tr>${r[3].map((x,j)=>`<td class="n">${mgN(x)}<br><span class="muted">${mgP(x/si[j])}</span></td>`).join('')}</tr></tbody></table></div>
       <div><b>${esc(G.label||ym)} 앱 원천 자료</b> <span class="muted">· ${q.start} ~ ${q.end} · ${L.length}건 · 합계 ${money(tot)} (≈ ${nf0.format(Math.round(tot*fx/1e6))} 백만원)</span></div>
       ${L.length?`<div class="tw" style="max-height:46vh;overflow:auto"><table class="tight"><thead><tr><th>일자</th><th>출처</th><th>거래처</th><th>내용</th><th>계정</th><th class="n">금액 (MXN)</th></tr></thead><tbody>
@@ -4392,11 +4392,13 @@ function mgPL(G){const P=G.pl,C=P.cols,si=P.rows[0][3],a=C.indexOf(P.act),t=C.in
     <thead><tr><th rowspan="2">구분</th>${C.map(c=>`<th class="n" colspan="2">${esc(c)}</th>`).join('')}<th class="n" colspan="2">${esc(P.act)} 목표 대비</th>${nx>=0?`<th class="n">${pr?esc(P.act)+' − '+esc(P.next):esc(P.next)+' − '+esc(P.act)}</th>`:''}<th rowspan="2">메모</th></tr>
     <tr>${C.map(()=>'<th class="n">금액</th><th class="n">비율</th>').join('')}<th class="n">차이</th><th class="n">달성률</th>${nx>=0?'<th class="n">증감</th>':''}</tr></thead><tbody>
     ${P.rows.map(([l,lv,k,v,memo],ri)=>`<tr class="${lv?'ind':k==='profit'?'total':'sub'} mgr" data-mgrow="${ri}" title="눌러서 상세 자료 보기"><td class="${memo?'mgm':''}">${esc(l)}</td>${v.map((x,i)=>`<td class="n">${mgN(x)}</td><td class="n muted">${mgP(x/si[i])}</td>`).join('')}
-      <td class="n">${mgN(df(v[a],v[t]))}</td><td class="n">${mgAch(k,v[t],v[a])}</td>${nx>=0?`<td class="n">${mgN(pr?df(v[a],v[nx]):df(v[nx],v[a]))}</td>`:''}<td class="mgmt-memo">${memo?esc(memo).replace(/\n/g,'<br>'):''}</td></tr>`).join('')}
+      <td class="n">${mgN(df(v[a],v[t]))}</td><td class="n">${mgAch(k,v[t],v[a])}</td>${nx>=0?`<td class="n">${mgN(pr?df(v[a],v[nx]):df(v[nx],v[a]))}</td>`:''}<td class="mgmt-memo">${memo?mgCol(esc(memo)).replace(/\n/g,'<br>'):''}</td></tr>`).join('')}
     </tbody></table></div></div>`}
+// 메모의 '목표대비 +x억 ▲y%'는 빨강, '−x억 ▼y%'는 파랑 (사용자 2026-12-10 양식)
+const mgCol=h=>String(h).replace(/목표대비 ([+−-])([\d.,]+억(?: [▲▼][\d.]+%)?)/g,(m,s,x)=>`목표대비 <b style="color:${s==='+'?'#D20A0A':'#0057D2'}">${s}${x}</b>`);
 function mgNotes(G){const L=G.notes||[];if(!L.length)return '';
   return `<div class="card"><header><h2>주요사항</h2><span class="meta">${esc(G.label||G.ym)}</span></header><div class="body" style="display:grid;gap:4px;font-size:13px">
-    ${L.map(([lv,t])=>`<div style="${lv?'padding-left:'+(lv*18)+'px;color:var(--fg-2)':'font-weight:700;margin-top:6px'}">${lv?'- ':''}${esc(t)}</div>`).join('')}</div></div>`}
+    ${L.map(([lv,t])=>`<div style="${lv?'padding-left:'+(lv*18)+'px;color:var(--fg-2)':'font-weight:700;margin-top:6px'}">${lv?'- ':''}${mgCol(esc(t))}</div>`).join('')}</div></div>`}
 function mgTrend(G){const T=G.trend;if(!T)return '';const S=T.rows.find(r=>r[0]==='매출액')[1],tt=T.tot||{},sm=a=>{const r=T.rows.find(r=>r[1]===a);return r&&tt[r[0]]!=null?tt[r[0]]:a.slice(1).reduce((s,x)=>s+(+x||0),0)};
   const rows=T.rows.flatMap(([l,v,pc])=>{const r=[`<tr class="sub"><td>${esc(l)}</td>${v.map(x=>`<td class="n">${mgN(x)}</td>`).join('')}<td class="n"><b>${mgN(sm(v))}</b></td></tr>`];
     if(pc)r.push(`<tr class="ind"><td>${esc(l)} %</td>${v.map((x,i)=>`<td class="n">${mgP(x/S[i])}</td>`).join('')}<td class="n">${mgP(sm(v)/sm(S))}</td></tr>`);return r});
@@ -6494,7 +6496,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261210-131249';let VER_NEW=false;
+const APP_VER='20261210-131917';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
