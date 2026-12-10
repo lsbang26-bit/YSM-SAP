@@ -4330,7 +4330,7 @@ const CL_LB=['노무비 (급여)','노무비','제수당','퇴직급여'];
 const CL_MX=['원·부재료 매입 (입고)',...CL_LB,'외주가공비','감가상각비','전력비','가스수도료','소모품비','수선비','운반비','본사관리비 배부','클레임비용',...CL_MFIX],CL_SX=['급여','제수당','퇴직급여','운반비','감가상각비','본사관리비 배부','클레임비용',...CL_SFIX];
 const clRm=p=>{const m=mfgCalc(p),I=income(p),o=(m.ex||{})['외주가공비']||0,mold=d=>{const b=invBookAt(d);return b?b.mold:0};
   return [['기초재고 (금형 제외)',m.begRM+m.begWIP+m.begFG-mold(addDs(p.start,-1))],['원부재료 매입',m.purch],['외주가공비',o],['기말재고 (금형 제외)',-(m.endRM+m.endWIP+m.endFG-mold(p.end))],['재료비',I.cogs-m.labor-(m.overhead-o),1]]};
-const CL_DET={sales:['매출액',fsdA('매출|제품매출'),null,CL_N],bscrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매'),null,CL_N],
+const CL_DET={sales:['매출액 (스크랩 포함)',fsdA('매출|제품매출','영업외수익|스크랩 판매'),null,CL_N],bscrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매'),null,CL_N],
   mat:['재료비',clMg(['원·부재료 매입 (입고)','외주가공비']),null,CL_N+' · 아래 거래는 매입·외주가공비이고, 재고는 재고조사 평가액이라 원장 거래가 없습니다',clRm],
   purch:['원부재료',clMg(['원·부재료 매입 (입고)']),null,CL_N],out:['외주가공비',clMg(['외주가공비']),null,CL_N],
   labor:['노무비',clMg(CL_LB),null,CL_N],reg:['노무비 (정규직)',clMg(CL_LB),null,CL_N],
@@ -4339,7 +4339,7 @@ const CL_DET={sales:['매출액',fsdA('매출|제품매출'),null,CL_N],bscrap:[
   fix:['기타경비 (고정, 제조)',clMg([...CL_MFIX,'본사관리비 배부']),null,CL_N],var:['기타경비 (변동, 제조)',a=>a.g==='제조원가'&&!CL_MX.includes(a.n),null,CL_N],
   sga:['판관비 (클레임 제외)',a=>a.g==='판매비와관리비'&&a.n!=='클레임비용',null,CL_N],sw:['급여 (판관)',clSg(['급여','제수당','퇴직급여']),null,CL_N],slog:['물류비 (판관)',clSg(['운반비']),null,CL_N],
   sfix:['기타경비 (고정, 판관)',clSg([...CL_SFIX,'감가상각비','본사관리비 배부']),null,CL_N],svar:['기타경비 (변동, 판관)',a=>a.g==='판매비와관리비'&&!CL_SX.includes(a.n),null,CL_N],
-  finInc:['영업외수익 (외환·잡이익 제외)',fsdA('영업외수익|스크랩 판매','영업외수익|이자수익'),null,CL_N],scrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매'),null,CL_N],intInc:['이자수익',fsdA('영업외수익|이자수익'),null,CL_N],
+  finInc:['영업외수익 (이자수익)',fsdA('영업외수익|이자수익'),null,CL_N],scrap:['스크랩 판매',fsdA('영업외수익|스크랩 판매'),null,CL_N],intInc:['이자수익',fsdA('영업외수익|이자수익'),null,CL_N],
   fxG:['외환차익·환산이익',fsdA('영업외수익|외환차익','영업외수익|외화환산이익'),null,CL_N],
   finExp:['영업외비용 (외환 제외, 클레임 포함)',a=>(a.g==='영업외비용'&&!['외환차손','외화환산손실'].includes(a.n))||((a.g==='제조원가'||a.g==='판매비와관리비')&&a.n==='클레임비용'),null,CL_N],interest:['이자비용',fsdA('영업외비용|이자비용'),null,CL_N],fxL:['외환차손·환산손실',fsdA('영업외비용|외환차손','영업외비용|외화환산손실'),null,CL_N],
   othExp:['기타 영업외비용',a=>a.g==='영업외비용'&&!['이자비용','외환차손','외화환산손실'].includes(a.n),null,CL_N]};
@@ -4352,11 +4352,12 @@ function clCalc(ym){const p=period(ym+'-01','month'),q={start:p.start,end:p.end<
   // 사용자 2026-12-09 (closing book 기준): 제조 기타경비(고정) = 임차료(+본사관리비 배부)만, 클레임비용은 영업외비용으로
   const out=e('외주가공비'),labor=m.labor,mat=I.cogs-labor-(m.overhead-out),cm=e('클레임비용'),cs=sx('클레임비용'),clm=cm+cs,ovh=m.overhead-out-cm,pow=e('전력비')+e('가스수도료'),fix=sm(e,CL_MFIX)+(m.hq||0);
   const sw=I.wage+I.allow+sx('퇴직급여'),slog=sx('운반비'),sfix=sm(sx,CL_SFIX)+I.dep+I.hq,sga=I.sga-cs;
-  return {q,part:q.end<p.end,sales:I.sales,bscrap:I.scrap,mat,purch:m.purch,out,beg:m.begRM+m.begWIP+m.begFG-mold(d0),end:m.endRM+m.endWIP+m.endFG-mold(q.end),
+  return {q,part:q.end<p.end,sales:I.sales+I.scrap,bscrap:I.scrap,mat,purch:m.purch,out,beg:m.begRM+m.begWIP+m.begFG-mold(d0),end:m.endRM+m.endWIP+m.endFG-mold(q.end),
     labor,reg:labor,svc:0,ovh,dep:m.dep,pow,sup:e('소모품비'),rep:e('수선비'),log:e('운반비'),fix,var:ovh-m.dep-pow-e('소모품비')-e('수선비')-e('운반비')-fix,
-    gross:I.gross+cm,sga,sw,slog,sfix,svar:sga-sw-slog-sfix,op:I.op+clm,
+    gross:I.gross+cm+I.scrap,sga,sw,slog,sfix,svar:sga-sw-slog-sfix,op:I.op+clm+I.scrap,
     // 결산은 외환 평가·외환차손익을 넣지 않고 지정 환율로만 계산 (사용자 2026-12-09). 잡이익(환율 단수 차이)도 뺌. 재무제표(income)는 그대로
-    finInc:I.scrap+I.intInc,scrap:I.scrap,intInc:I.intInc,othInc:0,finExp:I.interest+I.othExp+clm,interest:I.interest,othExp:I.othExp+clm,net:I.op+I.scrap+I.intInc-I.interest-I.othExp}}
+    // 스크랩은 결산에서 매출액에 포함 (closing book 기준, 사용자 2026-12-09) → 영업외수익에서 뺌
+    finInc:I.intInc,scrap:0,intInc:I.intInc,othInc:0,finExp:I.interest+I.othExp+clm,interest:I.interest,othExp:I.othExp+clm,net:I.op+I.scrap+I.intInc-I.interest-I.othExp}}
 // 선택 연도의 달별 결산 (원화). 운영 시작 전 달은 앱 자료가 없어 비워 둠
 function clData(y){const op=OP_START().slice(0,7),now=TODAY.slice(0,7),M=[];
   const H=DB.clHist||{};for(let i=1;i<=12;i++){const ym=y+'-'+pad(i);if(ym>now)break;const on=ym>=op,c=on?clCalc(ym):null,k=c?KRWM(c.q.end):0,h=!on&&H[ym];
@@ -4367,7 +4368,7 @@ function clData(y){const op=OP_START().slice(0,7),now=TODAY.slice(0,7),M=[];
 const clN=v=>v==null||v===''?'<span class="muted">–</span>':`<span class="${v<0?'neg':''}">${nf0.format(Math.round(v))}</span>`;
 function clPage(){const D=clData(clYear()),S=D.M.filter(m=>m.on&&!m.hist),ks=[...new Set(S.map(m=>m.k))],Hm=D.M.filter(m=>m.hist);
   const cols=D.M.concat(D.tot?[{lab:'누계',on:true,v:D.tot,tot:1}]:[]);
-  return `<div class="content"><div class="card"><header><h2>${D.y}년 월간 결산</h2><span class="meta">단위 원 (KRW) · 1 MXN = ${ks.map(k=>nf0.format(k)).join(', ')||'–'}원 · 비율은 매출액 대비 · 매출: Factura + 월말 미발행 매출 · 스크랩은 영업외수익 · 외환차손익·환산손익 미반영 (지정 환율로만 계산)${Hm.length?` · ${Hm[0].lab}~${Hm[Hm.length-1].lab}은 closing book 값 (회사 보고자료, 매출에 스크랩 포함)`:''}${S.length?' · 앱 계산 달의 (스크랩)은 영업외수익에 들어간 금액 (매출 미포함)':''}${D.M.some(m=>!m.on)?` · ${+D.op.slice(5)}월 전 자료가 없는 달은 비움`:''}</span></header>
+  return `<div class="content"><div class="card"><header><h2>${D.y}년 월간 결산</h2><span class="meta">단위 원 (KRW) · 1 MXN = ${ks.map(k=>nf0.format(k)).join(', ')||'–'}원 · 비율은 매출액 대비 · 매출: Factura + 월말 미발행 매출 + 스크랩 · 외환차손익·환산손익 미반영 (지정 환율로만 계산)${Hm.length?` · ${Hm[0].lab}~${Hm[Hm.length-1].lab}은 closing book 값 (회사 보고자료, 매출에 스크랩 포함)`:''}${D.M.some(m=>!m.on)?` · ${+D.op.slice(5)}월 전 자료가 없는 달은 비움`:''}</span></header>
     <div class="tw frz mgfz"><table class="stmt mgt"><thead><tr><th rowspan="2">구분</th>${cols.map(m=>`<th class="n" colspan="2">${m.lab}${m.part?' (진행 중)':m.hist?' (book)':''}</th>`).join('')}</tr>
     <tr>${cols.map(()=>'<th class="n">금액</th><th class="n">비율</th>').join('')}</tr></thead><tbody>
     ${CL_ROWS.map(([key,lv,lab,k])=>`<tr class="${lv?'ind':k==='profit'?'total':'sub'}"><td>${esc(lab)}</td>${cols.map(m=>m.on?`<td class="n"${!m.hist&&CL_DET[key]?` data-cld="${key}|${m.tot?'tot':m.ym}" title="더블클릭: 원장 보기"`:''}>${clN(m.v[key])}</td><td class="n muted">${m.v[key]==null?'':mgP(m.v[key]/m.v.sales)}</td>`:'<td class="n">'+clN(null)+'</td><td></td>').join('')}</tr>`).join('')}
@@ -6320,7 +6321,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261209-180144';let VER_NEW=false;
+const APP_VER='20261209-180544';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
