@@ -1807,7 +1807,7 @@ const GROUPS=[
   {id:'prod',name:'생산관리',items:['production']},
   {id:'out',name:'출고관리',items:['customers','prices','outbound']},
   {id:'sales',name:'영업관리',items:['forecast','mrp','bom']},
-  {id:'gen',name:'일반관리',items:['employees','empstatus','payroll','paymon','paytax','vac','sever','krpay','kracct']}];
+  {id:'gen',name:'일반관리',items:['employees','empstatus','payroll','paymon','paytax','vac','sever','krpay']}];
 const C=(k,l,t,o={})=>Object.assign({k,l,t},o);
 const CUR=C('cur','통화','sel',{opts:['MXN','USD'],cls:'cur',rowCur:1});
 const ACCT=C('account','계정과목','sel',{optsOf:r=>ACCOUNTS[r.cat]||[]});
@@ -2086,7 +2086,7 @@ const MODS={
       return[kv('기간 사용',num(sumBy(rows.filter(isPaidVac),'days'))+'일',rows.length+'건'),kv('승인 대기',wait+'건','상태 "신청"',wait?'warn':''),kv('잔여 연차 합계',num(sumBy(b,'left'))+'일','재직자 '+act.length+'명'),kv('오늘 휴가 중',on+'명','',on?'good':'')]},
     blank:p=>({date:TODAY,to:TODAY,emp:'',type:'연차휴가',days:1,status:'승인',memo:''})},
   krpay:{name:'한국인급여 지급내역',desc:'한국인 직원 월별 급여 지급내역 · 본사 지정 환율(원/MXN·원/USD)을 달마다 바꾸고, 직원별 입금계좌를 달마다 고릅니다',page:()=>krPage(),toolbar:()=>krToolbar()},
-  kracct:{name:'한국인 계좌정보',desc:'한국인 직원별 입금계좌 (은행·계좌번호·CLABE·NUBA·SWIFT). 한국인급여 지급내역에서 달마다 이 중 하나를 고릅니다',page:()=>krAcctPage(),toolbar:()=>''},
+  kracct:{name:'한국인 계좌정보',desc:'한국인 직원별 입금계좌 (은행·계좌번호·CLABE·NUBA·SWIFT). 한국인급여 지급내역에서 달마다 이 중 하나를 고릅니다',page:()=>krAcctPage(),toolbar:()=>'<button type="button" class="btn" data-go="krpay">← 한국인급여 지급내역</button>'},
   payables:{importMod:'paid',name:'미지급금',desc:'Aguinaldo · 휴가수당(Prima vacacional) · 저축기금(Fondo de ahorro) 적립과 미지급 잔액',page:payablesPage,editTable:'paid'},
   paid:{name:'지급 내역',data:'paid',dated:true,hidden:1,
     cols:[C('date','지급일','date'),C('emp','직원','text',{sug:'employees'}),C('type','구분','sel',{opts:['Aguinaldo','휴가수당','저축기금']}),CUR,C('amount','지급액','money',{sum:1}),C('memo','메모','text',{wide:1})],
@@ -2781,7 +2781,7 @@ function krRow(e,M){const r=(M.rows||{})[e.id];if(!r)return null;const reg=+r.re
   return {r,reg,vr,ded,tot,krw,auto,man:krw!==auto&&r.krw!==''&&r.krw!=null,usd,a,cur,pay:cur==='USD'?Math.round((usd-ded)*100)/100:tot}}
 function krToolbar(){const ym=krYm(),L=[...new Set([...krYms(),ym])].sort().reverse();
   return `<div class="chips" role="group" aria-label="지급 월"><label class="chip on" style="display:inline-flex;align-items:center;gap:6px">지급 월 <select data-krm="1" aria-label="지급 월 선택" style="font:inherit;border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer">${L.map(k=>`<option value="${k}"${k===ym?' selected':''} style="color:#1D2D3E">${k.slice(0,4)}년 ${+k.slice(5)}월</option>`).join('')}</select></label>
-    <button type="button" class="btn" data-krnew="1" title="다음 달 지급내역을 마지막 달 내용으로 만듭니다">＋ 다음 달 만들기</button></div>`}
+    <button type="button" class="btn" data-krnew="1" title="다음 달 지급내역을 마지막 달 내용으로 만듭니다">＋ 다음 달 만들기</button><button type="button" class="btn" data-go="kracct" title="직원별 입금계좌 등록·변경">🏦 계좌정보</button></div>`}
 // 필터: 이름 검색 · 지급 통화 · 은행
 const krFlt=()=>UI.krflt||(UI.krflt={q:'',cur:'',bank:''});
 const krPass=(e,x)=>{const F=krFlt();if(F.q&&!e.name.toLowerCase().includes(F.q.toLowerCase()))return false;if(F.cur&&(!x||x.cur!==F.cur))return false;if(F.bank&&(!x||!x.a||x.a.bank!==F.bank))return false;return true};
@@ -6489,7 +6489,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261210-115156';let VER_NEW=false;
+const APP_VER='20261210-130708';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
