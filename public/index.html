@@ -4524,28 +4524,29 @@ function clData(y){const op=OP_START().slice(0,7),now=TODAY.slice(0,7),M=[];
   const S=M.filter(m=>m.on),tot=S.length?Object.fromEntries(CL_ROWS.map(([key])=>[key,key==='beg'?S[0].v.beg:key==='end'?S[S.length-1].v.end:sumBy(S,m=>m.v[key])])):null;
   return {y,M,tot,op}}
 const clN=v=>v==null||v===''?'<span class="muted">–</span>':`<span class="${v<0?'neg':''}">${nf0.format(Math.round(v))}</span>`;
-// 전월 대비 증감률 (사용자 2026-12-10): (이번 달 − 전월) / |전월|. 전월 자료가 없거나 0이면 빈칸
+// 전월 대비 증감률 (사용자 2026-12-10): 당월(진행 중이 아닌 마지막 달)만 (당월 − 전월) / |전월|. 전월 자료가 없거나 0이면 빈칸
+const clCur=cols=>{const A=cols.filter(m=>m.on&&!m.tot);return A.filter(m=>!m.part).pop()||A.pop()||null};
 const clChg=(m,pm,key)=>{if(!m||!pm||!pm.on||pm.tot||!m.v||!pm.v)return null;const a=m.v[key],b=pm.v[key];if(a==null||b==null||Math.abs(b)<0.5)return null;return (a-b)/Math.abs(b)};
 const clChgTd=(m,pm,key)=>{const c=clChg(m,pm,key);return `<td class="n muted">${c==null?'':(c>0?'+':c<0?'−':'')+(Math.abs(c)*100).toFixed(1)+'%'}</td>`};
 function clPage(){const D=clData(clYear()),S=D.M.filter(m=>m.on&&!m.hist),ks=[...new Set(S.map(m=>m.k))],Hm=D.M.filter(m=>m.hist);
-  const cols=D.M.concat(D.tot?[{lab:'누계',on:true,v:D.tot,tot:1}]:[]);
+  const cols=D.M.concat(D.tot?[{lab:'누계',on:true,v:D.tot,tot:1}]:[]),cm=clCur(cols);
   return `<div class="content"><div class="card"><header><h2>${D.y}년 월간 결산</h2><span class="meta">단위 원 (KRW) · 1 MXN = ${ks.map(k=>nf0.format(k)).join(', ')||'–'}원 · 비율은 매출액 대비 · 매출: Factura + 월말 미발행 매출 (스크랩 제외, 스크랩은 아래 (스크랩) 줄에 따로 표시) · 외환차손익·환산손익 미반영 (지정 환율로만 계산)${Hm.length?` · ${Hm[0].lab}~${Hm[Hm.length-1].lab}은 closing book 값 (매출에서 스크랩을 빼서 표시)`:''}${D.M.some(m=>!m.on)?` · ${+D.op.slice(5)}월 전 자료가 없는 달은 비움`:''}</span></header>
-    <div class="tw frz mgfz"><table class="stmt mgt"><thead><tr><th rowspan="2">구분</th>${cols.map(m=>`<th style="text-align:center" colspan="${m.tot?2:3}">${m.lab}${m.part?' (진행 중)':m.hist?' (book)':''}</th>`).join('')}</tr>
-    <tr>${cols.map(m=>'<th style="text-align:center">금액</th><th style="text-align:center">비율</th>'+(m.tot?'':'<th style="text-align:center" title="전월 금액 대비 증감률">전월비</th>')).join('')}</tr></thead><tbody>
-    ${CL_ROWS.map(([key,lv,lab,k])=>`<tr class="${lv?'ind':k==='profit'?'total':'sub'}"><td>${esc(lab)}</td>${cols.map((m,i)=>m.on?`<td class="n"${!m.hist&&CL_DET[key]?` data-cld="${key}|${m.tot?'tot':m.ym}" title="더블클릭: 원장 보기"`:''}>${clN(m.v[key])}</td><td class="n muted">${m.v[key]==null?'':mgP(m.v[key]/m.v.sales)}</td>${m.tot?'':clChgTd(m,cols[i-1],key)}`:'<td class="n">'+clN(null)+'</td><td></td>'+(m.tot?'':'<td></td>')).join('')}</tr>`).join('')}
+    <div class="tw frz mgfz"><table class="stmt mgt"><thead><tr><th rowspan="2">구분</th>${cols.map(m=>`<th style="text-align:center" colspan="${m===cm?3:2}">${m.lab}${m.part?' (진행 중)':m.hist?' (book)':''}</th>`).join('')}</tr>
+    <tr>${cols.map(m=>'<th style="text-align:center">금액</th><th style="text-align:center">비율</th>'+(m===cm?'<th style="text-align:center" title="전월 금액 대비 증감률">전월비</th>':'')).join('')}</tr></thead><tbody>
+    ${CL_ROWS.map(([key,lv,lab,k])=>`<tr class="${lv?'ind':k==='profit'?'total':'sub'}"><td>${esc(lab)}</td>${cols.map((m,i)=>m.on?`<td class="n"${!m.hist&&CL_DET[key]?` data-cld="${key}|${m.tot?'tot':m.ym}" title="더블클릭: 원장 보기"`:''}>${clN(m.v[key])}</td><td class="n muted">${m.v[key]==null?'':mgP(m.v[key]/m.v.sales)}</td>${m===cm?clChgTd(m,cols[i-1],key):''}`:'<td class="n">'+clN(null)+'</td><td></td>'+(m===cm?'<td></td>':'')).join('')}</tr>`).join('')}
     </tbody></table></div></div></div>`}
 function clToolbar(){const y=clYear(),Y=[...new Set([TODAY.slice(0,4),OP_START().slice(0,4)])].sort().reverse();
   return `<div class="chips" role="group" aria-label="결산 연도"><label class="chip on" style="display:inline-flex;align-items:center;gap:6px">연도 <select data-clsel="1" aria-label="결산 연도 선택" style="font:inherit;border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer">${Y.map(k=>`<option value="${k}"${k===y?' selected':''} style="color:#1D2D3E">${k}년</option>`).join('')}</select></label></div>`}
 // 엑셀: closing book 'report KRW' 배치 (구분 2칸 + 달마다 금액·비율 + 누계), 맑은 고딕 9
 async function clXls(){const L=await xlsStyleLib()||window.XLSX;if(!L){toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');return}
-  const D=clData(clYear()),cols=D.M.filter(m=>m.on).concat(D.tot?[{lab:'누계',on:true,v:D.tot,tot:1}]:[]);if(!cols.length){toast('결산 자료가 없습니다');return}
+  const D=clData(clYear()),cols=D.M.filter(m=>m.on).concat(D.tot?[{lab:'누계',on:true,v:D.tot,tot:1}]:[]);if(!cols.length){toast('결산 자료가 없습니다');return}const cm=clCur(cols);
   const ks=[...new Set(D.M.filter(m=>m.on&&!m.hist).map(m=>m.k))],Hm=D.M.filter(m=>m.hist);
   const aoa=[[`YSM ${D.y}년 월간 결산 (앱 자료)`],['(unit KRW)','1 MXN = '+ks.join(', ')+'원 · 매출: Factura + 월말 미발행 매출 (스크랩 제외) · (스크랩): 스크랩 판매 금액 (매출 미포함)'+(Hm.length?' · '+Hm[0].lab+'~'+Hm[Hm.length-1].lab+'은 closing book 값 (매출에서 스크랩을 빼서 표시)':'')+' · 출력일 '+TODAY],[],
-    ['구분','',...cols.flatMap(m=>m.tot?[m.lab,'']:[m.lab+(m.part?' (진행 중)':m.hist?' (book)':''),'',''])],['','',...cols.flatMap(m=>m.tot?['금액','비율']:['금액','비율','전월비'])],
-    ...CL_ROWS.map(([key,lv,lab])=>[lv?'':lab,lv?lab:'',...cols.flatMap((m,i)=>{const c=m.tot?null:clChg(m,cols[i-1],key),x=m.tot?[]:[c==null?'':c];return m.v[key]==null?['','',...x.map(()=>'')]:[Math.round(m.v[key]),m.v.sales?m.v[key]/m.v.sales:0,...x]})])];
-  const CW=[];cols.forEach(m=>{CW.push('a','p');if(!m.tot)CW.push('c')});
+    ['구분','',...cols.flatMap(m=>m.tot?[m.lab,'']:[m.lab+(m.part?' (진행 중)':m.hist?' (book)':''),'',...(m===cm?['']:[])])],['','',...cols.flatMap(m=>m===cm?['금액','비율','전월비']:['금액','비율'])],
+    ...CL_ROWS.map(([key,lv,lab])=>[lv?'':lab,lv?lab:'',...cols.flatMap((m,i)=>{const c=m===cm?clChg(m,cols[i-1],key):null,x=m===cm?[c==null?'':c]:[];return m.v[key]==null?['','',...x.map(()=>'')]:[Math.round(m.v[key]),m.v.sales?m.v[key]/m.v.sales:0,...x]})])];
+  const CW=[];cols.forEach(m=>{CW.push('a','p');if(m===cm)CW.push('c')});
   const ws=L.utils.aoa_to_sheet(aoa),F={name:'맑은 고딕',sz:9},bd={style:'thin',color:{rgb:'D0D5DD'}},B={top:bd,bottom:bd,left:bd,right:bd},rg=L.utils.decode_range(ws['!ref']);
-  let c0=2;ws['!merges']=[{s:{r:3,c:0},e:{r:4,c:1}},...cols.map(m=>{const w=m.tot?2:3,r={s:{r:3,c:c0},e:{r:3,c:c0+w-1}};c0+=w;return r})];
+  let c0=2;ws['!merges']=[{s:{r:3,c:0},e:{r:4,c:1}},...cols.map(m=>{const w=m===cm?3:2,r={s:{r:3,c:c0},e:{r:3,c:c0+w-1}};c0+=w;return r})];
   ws['!cols']=[{wch:16},{wch:16},...CW.map(t=>({wch:t==='a'?15:7}))];
   for(let R=0;R<=rg.e.r;R++)for(let C=0;C<=rg.e.c;C++){const a=L.utils.encode_cell({r:R,c:C});if(R<3){if(ws[a])ws[a].s={font:Object.assign({},F,R===0?{bold:true}:{})};continue}
     const cl=ws[a]||(ws[a]={t:'s',v:''}),head=R<5,row=CL_ROWS[R-5],tot=row&&row[3]==='profit',top=row&&!row[1];
@@ -6493,7 +6494,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.datas
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261210-131035';let VER_NEW=false;
+const APP_VER='20261210-131249';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
