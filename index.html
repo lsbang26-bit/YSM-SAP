@@ -618,6 +618,7 @@ details.mgmt>.inner{display:grid;gap:16px;padding:0 20px 20px}
 .fsum.on{background:color-mix(in srgb,var(--accent) 8%,var(--surface))}
 .fsum .fl{font-weight:600;color:var(--fg-2)} .fsum div{display:flex;gap:6px;align-items:baseline} .fsum div span{color:var(--muted)} .fsum b{font-weight:600} .fsum b.strong{font-weight:700;color:var(--fg)}
 .fsum .fc{margin-left:auto;color:var(--muted)}
+.fsum .fsr{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline} .fsum .fcur{font-weight:700;color:var(--fg-2);min-width:92px}
 .org{padding:18px 16px 20px;display:grid;justify-items:center;gap:0;overflow-x:auto}
 .otop{display:flex;gap:12px;justify-content:center}.ohead{display:grid;justify-items:center;gap:4px}.ohead i{font-style:normal;font-size:11px;color:var(--muted)}
 .oline{width:2px;height:22px;background:var(--line-strong)}
@@ -2180,13 +2181,14 @@ const matchF=(m,id)=>{const f=fltOf(id),act=fltOn(m,id);return r=>act.every(([k,
 const viewRows=(m,p,id)=>m.filters?rowsFor(m,p).filter(matchF(m,id)):rowsFor(m,p).filter(matchQ);
 // 필터 합계: 지금 걸러진 줄의 공급가·부가세·합계·수금·잔액 (MXN 환산, 통화별 원금도 함께)
 function fsumHTML(m,p,id){
-  const rs=viewRows(m,p,id), on=fltOn(m,id).length, S=f=>sumBy(rs,f), byC={};
-  rs.forEach(r=>{const c=r.cur||'MXN';byC[c]=(byC[c]||0)+(+r.amount||0)});
+  // 사용자 2026-12-11: 합계는 거래 통화로 (US$ 줄, MXN 줄 따로). 환산하지 않음
+  const rs=viewRows(m,p,id), on=fltOn(m,id).length, cs=['USD','MXN'].concat(uniq(rs.map(r=>r.cur||'MXN')).filter(c=>c!=='USD'&&c!=='MXN')).filter(c=>rs.some(r=>(r.cur||'MXN')===c));
   const it=(l,v,b)=>`<div><span>${l}</span><b${b?' class="strong"':''}>${v}</b></div>`;
-  return `<div class="fsum${on?' on':''}"><span class="fl">${on?'필터 합계':'기간 합계'} · ${rs.length}건 · ${uniq(rs.map(r=>String(r.folio||'').trim()).filter(Boolean)).length} Factura</span>
-    ${m===MODS.ap?`${it('금액',money(S(M('sub'))))}${it('할인',money(S(M('disc'))))}${it('부가세',money(S(ivaPart)))}${it('부가세 Ret',money(S(M('ivaRet'))))}${it('ISR Ret',money(S(M('isrRet'))))}${it('합계',money(S(M('amount'))),1)}${it('지급액',money(S(M('paid'))))}${it('잔액',money(S(apBal)),1)}`
-    :`${it('공급가액',money(S(M('sub'))))}${it('부가세',money(S(r=>mx(r,'amount')-mx(r,'sub'))))}${it('합계',money(S(M('amount'))),1)}${it('수금액',money(S(M('received'))))}${it('잔액',money(S(arBal)),1)}`}
-    <span class="fc">${Object.entries(byC).map(([c,v])=>fmtCur(v,c,1)+(c==='USD'?'':' MXN')).join(' · ')}</span></div>`;
+  const line=c=>{const R=rs.filter(r=>(r.cur||'MXN')===c),f=r=>c==='MXN'?1:rowFx(r)||1,S=g=>sumBy(R,r=>g(r)/f(r)),o=v=>fmtCur(v,c);
+    return `<div class="fsr"><span class="fcur">${c==='USD'?'US$':esc(c)} · ${R.length}건</span>${m===MODS.ap?`${it('금액',o(S(M('sub'))))}${it('할인',o(S(M('disc'))))}${it('부가세',o(S(ivaPart)))}${it('부가세 Ret',o(S(M('ivaRet'))))}${it('ISR Ret',o(S(M('isrRet'))))}${it('합계',o(S(M('amount'))),1)}${it('지급액',o(S(M('paid'))))}${it('잔액',o(S(apBal)),1)}`
+    :`${it('공급가액',o(S(M('sub'))))}${it('부가세',o(S(r=>mx(r,'amount')-mx(r,'sub'))))}${it('합계',o(S(M('amount'))),1)}${it('수금액',o(S(M('received'))))}${it('잔액',o(S(arBal)),1)}`}</div>`};
+  return `<div class="fsum${on?' on':''}" style="flex-direction:column;align-items:stretch"><span class="fl">${on?'필터 합계':'기간 합계'} · ${rs.length}건 · ${uniq(rs.map(r=>String(r.folio||'').trim()).filter(Boolean)).length} Factura · 거래 통화 기준</span>
+    ${cs.map(line).join('')||'<div class="fsr muted">자료 없음</div>'}</div>`;
 }
 function filterBar(m,p,id){
   const f=fltOf(id), all=rowsFor(m,p), on=fltOn(m,id).length;
@@ -6629,7 +6631,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261211-102141';let VER_NEW=false;
+const APP_VER='20261211-111900';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
