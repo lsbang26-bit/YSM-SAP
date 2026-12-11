@@ -4492,11 +4492,21 @@ const CL_FIX=['임차료','보험료','세금과공과','통신비','지급수�
 const CL_ROWS=[['sales',0,'Ⅰ. 매출액','profit'],['bscrap',1,'(스크랩)'],['mat',0,'Ⅱ. 재료비'],['purch',1,'원부재료'],['out',1,'외주가공비'],['beg',1,'기초재고'],['end',1,'기말재고'],
   ['labor',0,'Ⅲ. 노무비'],['reg',1,'정규직'],['svc',1,'용역비'],['ovh',0,'Ⅳ. 제조경비'],['dep',1,'감가상각비'],['pow',1,'전력비'],['sup',1,'소모품비'],['rep',1,'수선비'],['log',1,'물류비'],['fix',1,'기타경비(고정)'],['var',1,'기타경비(변동)'],
   ['gross',0,'Ⅴ. 매출총이익','profit'],['sga',0,'Ⅵ. 판관비'],['sw',1,'급여'],['slog',1,'물류비'],['sfix',1,'기타경비(고정)'],['svar',1,'기타경비(변동)'],['op',0,'Ⅶ. 영업이익','profit'],
-  ['finInc',0,'Ⅷ. 영업외수익'],['intInc',1,'이자수익'],['othInc',1,'잡이익'],
+  ['finInc',0,'Ⅷ. 영업외수익'],['intInc',1,'이자수익'],['othInc',1,'잡이익'],['fxEx',1,'환전차익 (손실은 −)'],
   ['finExp',0,'Ⅸ. 영업외비용'],['interest',1,'이자비용'],['othExp',1,'기타 영업외비용 (클레임 등)'],['net',0,'Ⅹ. 순이익 (법인세 전)','profit']];
 // 환율 반영 버전 (사용자 2026-12-10): 영업외수익·비용 아래 외환차익·차손(결제)과 외화환산이익·손실(월말 평가) 줄을 더함
 const CL_FXR={intInc:[['fxRg',1,'외환차익 (결제)'],['fxUg',1,'외화환산이익 (월말 평가)']],interest:[['fxRl',1,'외환차손 (결제)'],['fxUl',1,'외화환산손실 (월말 평가)']]};
-const clRows=()=>UI.clfx?CL_ROWS.flatMap(r=>[r,...(CL_FXR[r[0]]||[])]):CL_ROWS;
+const clRows=()=>UI.clfx?CL_ROWS.filter(r=>r[0]!=='fxEx').flatMap(r=>[r,...(CL_FXR[r[0]]||[])]):CL_ROWS;
+// 지정 환율 (사용자 2026-12-11, 본사 지침): US$ 거래는 페소로 바꾸지 않고 US$ × 원/US$(1,420), 페소는 × 원/MXN(78). 계산은 US$ 환율 = 원/US$ ÷ 원/MXN (18.21)
+// 환전차익 = 달러를 팔고 받은 MXN − 판 US$ × 18.21 (원화 = × 78). 계좌 이체 중 US$ 계좌 출금 ↔ 같은 날 페소 계좌 입금(적요에 US$ 또는 환전)을 짝지음
+const clFixK=ym=>KRWU(ym+'-01')/KRWM(ym+'-01');
+function clConv(q){const C=DB.cash.filter(r=>r.account==='계좌 이체'&&r.date>=q.start&&r.date<=q.end),U=C.filter(r=>r.cur==='USD'&&r.type==='출금'),used=new Set(),L=[];
+  C.filter(r=>r.cur!=='USD'&&r.type==='입금'&&/US\$|환전/.test(r.memo||'')).forEach(m=>{const mx=+m.amount||0;let b=null,bd=1e9;
+    U.forEach(u=>{if(used.has(u)||u.date!==m.date)return;const ua=+u.amount||0;if(!ua)return;const t=mx/ua;if(t<15||t>25)return;const d=Math.abs(t-(+u.fx>0?+u.fx:t));if(d<bd){bd=d;b=u}});
+    if(b){used.add(b);L.push({date:m.date,usd:+b.amount,mxn:mx,bank:b.bank+' → '+m.bank})}});
+  return {L,usd:sumBy(L,x=>x.usd),mxn:sumBy(L,x=>x.mxn)}}
+function clCalcFix(ym){const K=clFixK(ym);FXBK=()=>K;calcReset();let c=null;try{c=clCalc(ym)}finally{FXBK=null;calcReset()}if(!c)return null;
+  const x=clConv(c.q),g=x.mxn-x.usd*K;return Object.assign(c,{fxEx:g,finInc:c.finInc+g,net:c.net+g,fixK:K,conv:x})}
 // 일자별 환율표 DB.clFx.daily {YYYY-MM-DD: MXN/US$} = closing book Factura 'Tipo de Cambio'(DOF). 없는 날은 직전 10일 안의 환율
 let CFXK=null,CFXS=null;const clFxD=()=>(DB.clFx&&DB.clFx.daily)||{};
 function clRt(d){const M=clFxD();if(!validD(d))return 0;if(M[d])return +M[d];if(CFXS!==M||!CFXK){CFXS=M;CFXK=Object.keys(M).sort()}let f=null;for(const k of CFXK){if(k<=d)f=k;else break}return f&&addDs(f,10)>=d?+M[f]:0}
@@ -4565,7 +4575,7 @@ const CL_DET={sales:['매출액 (스크랩 포함)',fsdA('매출|제품매출','
   fxG:['외환차익·환산이익',fsdA('영업외수익|외환차익','영업외수익|외화환산이익'),null,CL_N],
   finExp:['영업외비용 (외환 제외, 클레임 포함)',a=>(a.g==='영업외비용'&&!['외환차손','외화환산손실'].includes(a.n))||((a.g==='제조원가'||a.g==='판매비와관리비')&&a.n==='클레임비용'),null,CL_N],interest:['이자비용',fsdA('영업외비용|이자비용'),null,CL_N],fxL:['외환차손·환산손실',fsdA('영업외비용|외환차손','영업외비용|외화환산손실'),null,CL_N],
   othExp:['기타 영업외비용 (클레임 포함)',a=>(a.g==='영업외비용'&&!['이자비용','외환차손','외화환산손실'].includes(a.n))||((a.g==='제조원가'||a.g==='판매비와관리비')&&a.n==='클레임비용'),null,CL_N]};
-function clDetOpen(v){const [k,ym]=v.split('|');if(/^fx/.test(k)){if(ym!=='tot'){modal={type:'clfx',ym,k};renderModal()}return}let p;if(ym==='tot'){const D=clData(clYear()),S=D.M.filter(m=>m.on&&!m.hist);if(!S.length)return;p={start:S[0].ym+'-01',end:minS(period(S[S.length-1].ym+'-01','month').end,TODAY)}}
+function clDetOpen(v){const [k,ym]=v.split('|');if(k==='fxEx'){if(ym!=='tot'){modal={type:'clconv',ym};renderModal()}return}if(/^fx/.test(k)){if(ym!=='tot'){modal={type:'clfx',ym,k};renderModal()}return}let p;if(ym==='tot'){const D=clData(clYear()),S=D.M.filter(m=>m.on&&!m.hist);if(!S.length)return;p={start:S[0].ym+'-01',end:minS(period(S[S.length-1].ym+'-01','month').end,TODAY)}}
   else{const q=period(ym+'-01','month');p={start:q.start,end:minS(q.end,TODAY)}}modal={type:'fsd',k:'c:'+k,p};renderModal()}
 const clYear=()=>/^\d{4}$/.test(String(UI.cly||''))?String(UI.cly):TODAY.slice(0,4);
 function clCalc(ym){const p=period(ym+'-01','month'),q={start:p.start,end:p.end<TODAY?p.end:TODAY};if(q.end<q.start)return null;
@@ -4584,7 +4594,7 @@ function clCalc(ym){const p=period(ym+'-01','month'),q={start:p.start,end:p.end<
     finInc:I.intInc,scrap:0,intInc:I.intInc,othInc:0,finExp:I.interest+I.othExp+clm,interest:I.interest,othExp:I.othExp+clm,net:I.op+I.scrap+I.intInc-I.interest-I.othExp}}
 // 선택 연도의 달별 결산 (원화). 운영 시작 전 달은 앱 자료가 없어 비워 둠
 function clData(y){const op=OP_START().slice(0,7),now=TODAY.slice(0,7),M=[];
-  const H=DB.clHist||{};for(let i=1;i<=12;i++){const ym=y+'-'+pad(i);if(ym>now)break;const on=ym>=op,c=on?(UI.clfx==='usd'&&clCalcUsd(ym)||UI.clfx===true&&clCalcFx(ym)||clCalc(ym)):null,k=c?(c.fx==='usd'?KRWU(c.q.end):KRWM(c.q.end)):0,h=!on&&H[ym];
+  const H=DB.clHist||{};for(let i=1;i<=12;i++){const ym=y+'-'+pad(i);if(ym>now)break;const on=ym>=op,c=on?(UI.clfx==='usd'&&clCalcUsd(ym)||UI.clfx===true&&clCalcFx(ym)||(UI.clfx?clCalc(ym):clCalcFix(ym))):null,k=c?(c.fx==='usd'?KRWU(c.q.end):KRWM(c.q.end)):0,h=!on&&H[ym];
     // book 값은 매출에 스크랩이 포함 (사용자 2026-12-10: 결산 매출액은 스크랩 포함으로 통일)
     if(h){const v=Object.fromEntries(clRows().map(([key])=>[key,h[key]==null?null:+h[key]]));
       // 환율 반영: book 달은 CONTPAQi 8-11-01040 Utilidad / 8-21-01040 Perdida Cambiaria (DB.clFx.hist {ym:{g,l}} MXN)를 외환차익·차손 줄에 넣고 순이익에 반영
@@ -4614,13 +4624,20 @@ const clNoteTd=(ym,key)=>`<td class="mgmt-memo" style="text-align:left;min-width
 const clChgTd=(m,pm,key)=>{const c=clChg(m,pm,key);return `<td class="n muted">${c==null?'':(c>0?'+':c<0?'−':'')+(Math.abs(c)*100).toFixed(1)+'%'}</td>`};
 function clPage(){const D=clData(clYear()),S=D.M.filter(m=>m.on&&!m.hist),ks=[...new Set(S.map(m=>(m.fx&&m.fx.fx==='usd'?'1 US$ = ':'1 MXN = ')+nf0.format(m.k)+'원'))],Hm=D.M.filter(m=>m.hist);
   const cols=D.M.concat(D.tot?[{lab:'누계',on:true,v:D.tot,tot:1}]:[]),cm=clCur(cols);
-  return `<div class="content"><div class="card"><header><h2>${D.y}년 월간 결산</h2><span class="meta">단위 원 (KRW) · ${ks.join(', ')||'–'} · 비율은 매출액 대비 · 매출: Factura + 월말 미발행 매출 + 스크랩 ((스크랩) 줄은 그중 스크랩 금액) · ${UI.clfx?clFxMeta(D):'외환차손익·환산손익 미반영 (지정 환율로만 계산)'}${Hm.length?` · ${Hm[0].lab}~${Hm[Hm.length-1].lab}은 closing book 값`:''}${D.M.some(m=>!m.on)?` · ${+D.op.slice(5)}월 전 자료가 없는 달은 비움`:''}</span></header>
+  return `<div class="content"><div class="card"><header><h2>${D.y}년 월간 결산</h2><span class="meta">단위 원 (KRW) · ${ks.join(', ')||'–'} · 비율은 매출액 대비 · 매출: Factura + 월말 미발행 매출 + 스크랩 ((스크랩) 줄은 그중 스크랩 금액) · ${UI.clfx?clFxMeta(D):clFixMeta(D)}${Hm.length?` · ${Hm[0].lab}~${Hm[Hm.length-1].lab}은 closing book 값`:''}${D.M.some(m=>!m.on)?` · ${+D.op.slice(5)}월 전 자료가 없는 달은 비움`:''}</span></header>
     <div class="tw frz mgfz"><table class="stmt mgt"><thead><tr><th rowspan="2">구분</th>${cols.map(m=>`<th style="text-align:center" colspan="${m===cm?4:2}">${m.lab}${m.part?' (진행 중)':m.hist?' (book)':''}</th>`).join('')}</tr>
     <tr>${cols.map(m=>'<th style="text-align:center">금액</th><th style="text-align:center">비율</th>'+(m===cm?'<th style="text-align:center" title="전월 금액 대비 증감률">전월비</th><th style="text-align:center" title="더블클릭해서 고칠 수 있습니다">코멘트</th>':'')).join('')}</tr></thead><tbody>
     ${clRows().map(([key,lv,lab,k])=>`<tr class="${lv?'ind':k==='profit'?'total':'sub'}"><td>${esc(lab)}</td>${cols.map((m,i)=>m.on?`<td class="n"${!m.hist&&(CL_DET[key]&&!UI.clfx||/^fx/.test(key))?` data-cld="${key}|${m.tot?'tot':m.ym}" title="더블클릭: 원장 보기"`:''}>${clN(m.v[key])}</td><td class="n muted">${m.v[key]==null?'':mgP(m.v[key]/m.v.sales)}</td>${m===cm?clChgTd(m,cols[i-1],key)+clNoteTd(m.ym+(m.fx?(m.fx.fx==='usd'?'usd':'fx'):''),key):''}`:'<td class="n">'+clN(null)+'</td><td></td>'+(m===cm?'<td></td><td></td>':'')).join('')}</tr>`).join('')}
     </tbody></table></div></div></div>`}
 // 환차손익 내역 팝업: 항목별 US$ 금액 × (적용 환율 − 장부 환율)
 const CLFX_G={ar:'외상매출',ap:'외상매입',loan:'차입금',bank:'예금',oth:'기타 US$ (CONTPAQi)',vat:'부가세 환급 미수금',rev:'매출채권 (인식 환율)'};
+function clConvHTML(ym){const p=period(ym+'-01','month'),q={start:p.start,end:minS(p.end,TODAY)},x=clConv(q),K=clFixK(ym),km=KRWM(ym+'-01'),g=x.mxn-x.usd*K;
+  return `<div class="modal-bg"><div class="modal lg" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">환전차익 · ${+ym.slice(5)}월</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
+    <div class="mbody" style="display:grid;gap:12px"><div class="muted" style="font-size:12px">환전차익 = 받은 MXN − 판 US$ × 지정 환율 ${K.toFixed(4)} (= ${nf0.format(KRWU(ym+'-01'))}원 ÷ ${nf0.format(km)}원) · 원화 = MXN 차익 × ${nf0.format(km)}원 · 계좌 이체 중 US$ 계좌 출금과 같은 날 페소 계좌 입금을 짝지음</div>
+      <div><b>합계 US$ ${nf2.format(x.usd)} → MXN ${nf2.format(x.mxn)} · 평균 ${x.usd?(x.mxn/x.usd).toFixed(4):'–'} · 차익 MXN ${nf2.format(g)} (≈ ${nf0.format(Math.round(g*km))}원)</b></div>
+      <div class="tw" style="max-height:52vh;overflow:auto"><table class="tight"><thead><tr><th>일자</th><th>계좌</th><th class="n">US$</th><th class="n">받은 MXN</th><th class="n">환전 환율</th><th class="n">차익 (MXN)</th><th class="n">원화</th></tr></thead><tbody>
+      ${x.L.map(r=>{const d=r.mxn-r.usd*K;return `<tr><td>${esc(r.date)}</td><td>${esc(r.bank)}</td><td class="n">${nf2.format(r.usd)}</td><td class="n">${nf2.format(r.mxn)}</td><td class="n">${(r.mxn/r.usd).toFixed(4)}</td><td class="n">${nf2.format(d)}</td><td class="n">${nf0.format(Math.round(d*km))}</td></tr>`}).join('')||'<tr><td colspan="7" class="muted">환전 내역 없음</td></tr>'}
+      </tbody></table></div></div></div></div>`}
 function clFxHTML(ym,k){const c=UI.clfx==='usd'?clCalcUsd(ym):clCalcFx(ym);if(!c)return '';const U=c.fx==='usd',g=c.fxGL,kind=k==='fxRg'||k==='fxRl'?'r':'u',gain=k==='fxRg'||k==='fxUg',K=U?KRWU(ym+'-01'):krwFix(ym+'-01')?KRWM(ym+'-01'):KRW(),mo=v=>U?fmtCur(v,'USD'):money(v);
   const L=g.rows.filter(x=>x.k===kind&&(gain?x.v>0:x.v<0)).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)),tot=sumBy(L,'v'),lab=(CL_FXR.intInc.concat(CL_FXR.interest).find(x=>x[0]===k)||[,,''])[2];
   const by={};L.forEach(x=>by[x.g]=(by[x.g]||0)+x.v);
@@ -4630,6 +4647,7 @@ function clFxHTML(ym,k){const c=UI.clfx==='usd'?clCalcUsd(ym):clCalcFx(ym);if(!c
       <div class="tw" style="max-height:52vh;overflow:auto"><table class="tight"><thead><tr><th>구분</th><th>거래처</th><th>Factura·내용</th><th>발생일</th>${kind==='r'?'<th>결제일</th>':''}<th class="n">${U?'MXN':'US$'}</th><th class="n">장부 환율</th><th class="n">적용 환율</th><th class="n">차이 (${U?'US$':'MXN'})</th></tr></thead><tbody>
       ${L.slice(0,400).map(x=>`<tr><td>${esc(CLFX_G[x.g])}</td><td>${esc(x.party)}</td><td>${esc(x.folio)}</td><td>${esc(x.date)}</td>${kind==='r'?`<td>${esc(x.cdate||'')}</td>`:''}<td class="n">${x.usd==null?'–':fmtCur(x.usd,U?'MXN':'USD')}</td><td class="n">${(+x.car).toFixed(4)}</td><td class="n">${x.at==null?'거래일·월말':(+x.at).toFixed(4)}</td><td class="n">${mo(Math.abs(x.v))}</td></tr>`).join('')}
       </tbody></table></div></div></div></div>`}
+const clFixMeta=D=>{const F=D.M.filter(m=>m.on&&!m.hist);if(!F.length)return '지정 환율';const y=F[0].ym;return `지정 환율 (본사 지침): US$ 거래는 페소로 바꾸지 않고 US$ × ${nf0.format(KRWU(y+'-01'))}원, 페소는 × ${nf0.format(KRWM(y+'-01'))}원 (US$/MXN ${clFixK(y).toFixed(4)}) · 외환차손익·환산손익 없음 · 환전차익 = 환전으로 받은 MXN − 판 US$ × ${clFixK(y).toFixed(4)} · 재고는 장부 금액`};
 const clFxMeta=D=>{const F=D.M.filter(m=>m.fx);if(UI.clfx==='usd')return F.length?'달러 기능통화 (IAS 21): '+F.map(m=>`${m.lab} US$ 거래는 US$ 금액 그대로, 페소 거래는 US$로 환산 (월 평균 ${m.fx.fxAvg.toFixed(4)}), 원화 = US$ × ${nf0.format(KRWU(m.ym+'-01'))}원, 기말재고는 장부 US$ · 환차손익 = 페소 예금·외상매출·외상매입·부가세 환급 미수금의 US$ 평가 차이 (${m.fx.fxA} → ${m.fx.fxB})`).join(' · ')+' · book 달은 월 평균 환율로 US$ 환산 후 원/US$, 환차손익은 CONTPAQi 시산표 페소 화폐성 순자산의 US$ 평가 · 진행 중인 달은 지정 환율':'달러 기능통화: 마감된 달의 일자별 환율표가 없어 지정 환율로 계산';return F.length?'페소 기능통화 (IAS 21): '+F.map(m=>`${m.lab} US$ 매출은 월 평균 환율, 그 밖의 US$ 거래는 거래일 환율 (closing book Factura 환율, 평균 ${m.fx.fxAvg.toFixed(4)}), 월말 평가 ${m.fx.fxB} (전월 말 ${m.fx.fxA})`).join(' · ')+' · 외환차익·차손 = 결제 차이, 외화환산이익·손실 = 월말 US$ 외상매출·외상매입·차입금·예금·보증금 평가 · book 달은 CONTPAQi 환차익·환차손 합계를 외환차익·차손 줄에 표시 · 재고는 장부 금액 그대로 · 진행 중인 달은 지정 환율':'페소 기능통화: 마감된 달의 일자별 환율표가 없어 지정 환율로 계산'};
 function clToolbar(){const y=clYear(),Y=[...new Set([TODAY.slice(0,4),OP_START().slice(0,4)])].sort().reverse();
   return `<div class="chips" role="group" aria-label="결산 환율"><button class="chip${UI.clfx?'':' on'}" data-clfx="0" aria-pressed="${!UI.clfx}">지정 환율</button><button class="chip${UI.clfx===true?' on':''}" data-clfx="1" aria-pressed="${UI.clfx===true}" title="페소 기능통화: US$ 거래를 거래일 환율로 환산하고 US$ 항목의 외환차손익·외화환산손익을 더함 (IAS 21)">페소 기능통화</button><button class="chip${UI.clfx==='usd'?' on':''}" data-clfx="usd" aria-pressed="${UI.clfx==='usd'}" title="달러 기능통화: US$ 금액 기준으로 결산하고 페소 항목의 환차손익을 더함. 원화 = US$ × 원/US$">달러 기능통화</button></div><div class="chips" role="group" aria-label="결산 연도"><label class="chip on" style="display:inline-flex;align-items:center;gap:6px">연도 <select data-clsel="1" aria-label="결산 연도 선택" style="font:inherit;border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer">${Y.map(k=>`<option value="${k}"${k===y?' selected':''} style="color:#1D2D3E">${k}년</option>`).join('')}</select></label></div>`}
@@ -4637,14 +4655,14 @@ function clToolbar(){const y=clYear(),Y=[...new Set([TODAY.slice(0,4),OP_START()
 async function clXls(){const L=await xlsStyleLib()||window.XLSX;if(!L){toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');return}
   const D=clData(clYear()),cols=D.M.filter(m=>m.on).concat(D.tot?[{lab:'누계',on:true,v:D.tot,tot:1}]:[]);if(!cols.length){toast('결산 자료가 없습니다');return}const cm=clCur(cols);
   const ks=[...new Set(D.M.filter(m=>m.on&&!m.hist).map(m=>(m.fx&&m.fx.fx==='usd'?'1 US$ = ':'1 MXN = ')+m.k+'원'))],Hm=D.M.filter(m=>m.hist);
-  const aoa=[[`YSM ${D.y}년 월간 결산 (앱 자료)`],['(unit KRW)',ks.join(', ')+' · 매출: Factura + 월말 미발행 매출 + 스크랩 · (스크랩): 매출 중 스크랩 판매 금액'+(UI.clfx?' · '+clFxMeta(D):'')+(Hm.length?' · '+Hm[0].lab+'~'+Hm[Hm.length-1].lab+'은 closing book 값':'')+' · 출력일 '+TODAY],[],
+  const aoa=[[`YSM ${D.y}년 월간 결산 (앱 자료)`],['(unit KRW)',ks.join(', ')+' · 매출: Factura + 월말 미발행 매출 + 스크랩 · (스크랩): 매출 중 스크랩 판매 금액'+' · '+(UI.clfx?clFxMeta(D):clFixMeta(D))+(Hm.length?' · '+Hm[0].lab+'~'+Hm[Hm.length-1].lab+'은 closing book 값':'')+' · 출력일 '+TODAY],[],
     ['구분','',...cols.flatMap(m=>m.tot?[m.lab,'']:[m.lab+(m.part?' (진행 중)':m.hist?' (book)':''),'',...(m===cm?['','']:[])])],['','',...cols.flatMap(m=>m===cm?['금액','비율','전월비','코멘트']:['금액','비율'])],
     ...clRows().map(([key,lv,lab])=>[lv?'':lab,lv?lab:'',...cols.flatMap((m,i)=>{const c=m===cm?clChg(m,cols[i-1],key):null,x=m===cm?[c==null?'':c,clNoteOf(m.ym+(m.fx?(m.fx.fx==='usd'?'usd':'fx'):''),key)]:[];return m.v[key]==null?['','',...x.map(()=>'')]:[Math.round(m.v[key]),m.v.sales?m.v[key]/m.v.sales:0,...x]})])];
   const CW=[];cols.forEach(m=>{CW.push('a','p');if(m===cm)CW.push('c','t')});
   const ws=L.utils.aoa_to_sheet(aoa),F={name:'맑은 고딕',sz:9},bd={style:'thin',color:{rgb:'D0D5DD'}},B={top:bd,bottom:bd,left:bd,right:bd},rg=L.utils.decode_range(ws['!ref']);
   // 수식 (사용자 2026-12-10): 합계 행·비율·전월비·누계를 엑셀 수식으로. 수식 결과가 앱 금액과 3원(누계 100원) 넘게 다르면 값으로 둠
   {const E=L.utils.encode_cell,RI={},CS=[];clRows().forEach(([k],i)=>RI[k]=5+i);let cc=2;cols.forEach(m=>{CS.push(cc);cc+=m===cm?4:2});
-    const FX={finInc:UI.clfx?'intInc+fxRg+fxUg+othInc':'intInc+othInc',finExp:UI.clfx?'interest+fxRl+fxUl+othExp':'interest+othExp',mat:'purch+out+beg-end',labor:'reg+svc',ovh:'dep+pow+sup+rep+log+fix+var',gross:'sales-mat-labor-ovh',sga:'sw+slog+sfix+svar',op:'gross-sga',net:'op+finInc-finExp'};
+    const FX={finInc:UI.clfx?'intInc+fxRg+fxUg+othInc':'intInc+othInc+fxEx',finExp:UI.clfx?'interest+fxRl+fxUl+othExp':'interest+othExp',mat:'purch+out+beg-end',labor:'reg+svc',ovh:'dep+pow+sup+rep+log+fix+var',gross:'sales-mat-labor-ovh',sga:'sw+slog+sfix+svar',op:'gross-sga',net:'op+finInc-finExp'};
     const ref=(k,c)=>E({r:RI[k],c}),num=(k,c)=>{const x=ws[ref(k,c)];return x&&x.t==='n'?x.v:null};
     const mi=cols.map((m,i)=>i).filter(i=>!cols[i].tot);
     cols.forEach((m,i)=>{const c=CS[i];
@@ -5569,6 +5587,7 @@ function renderModal(){
   if(modal&&modal.type==='apdetail'){host.innerHTML=apDetailHTML(modal.id,modal.md);return}
   if(modal&&modal.type==='mgd'){host.innerHTML=mgDetailHTML(modal.ym,modal.i);return}
   if(modal&&modal.type==='clfx'){host.innerHTML=clFxHTML(modal.ym,modal.k);return}
+  if(modal&&modal.type==='clconv'){host.innerHTML=clConvHTML(modal.ym);return}
   if(modal&&modal.type==='add'){const m=MODS[modal.mod];
     host.innerHTML=`<div class="modal-bg"><div class="modal${m.big?' lg':''}" role="dialog" aria-modal="true" aria-labelledby="mt"><form data-reg="${modal.mod}">
       <header><h3 id="mt">${modal.mod==='employees'?'직원 추가':esc(m.name)+' 등록'}</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
@@ -6610,7 +6629,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261211-081755';let VER_NEW=false;
+const APP_VER='20261211-102141';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
