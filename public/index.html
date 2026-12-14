@@ -1303,7 +1303,7 @@ function syncFromAR(D){
 function save(){VCACHE.clear();calcReset();syncLinkedCash(DB);LS.set('ysm-sap-saved-at',Date.now());bkQueue();syncFromAR(DB);if(BANKS().length)DB.cash.forEach(r=>{if(!r.bank)r.bank=bankFor(r.cur)});if(LS.set(KEY,DB))savedAt=new Date();const el=$('#saved');if(el)el.textContent=savedText()}
 // 글씨·숫자 크기 (업무 화면과 팝업 전체 배율, 70% ~ 160%)
 const zmV=()=>{const v=+UI.zm;return v>=0.7&&v<=1.6?v:1};function zmApply(){document.documentElement.style.setProperty('--zm',zmV())}
-function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,tb:UI.tb,cr:UI.cr,srt:UI.srt,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,rng:UI.rng,obk:UI.obk,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs,cly:UI.cly,clfx:UI.clfx})}
+function saveUI(){LS.set(UKEY,{fsKrw:UI.fsKrw,zm:UI.zm,pm:UI.pm,cfu:UI.cfu,cfc:UI.cfc,cfx:UI.cfx,cw:UI.cw,rpw:UI.rpw,ax:UI.ax,tb:UI.tb,cr:UI.cr,srt:UI.srt,rpm:UI.rpm,hcw:UI.hcw,hcws:UI.hcws,fdx:UI.fdx,vlang:UI.vlang,lastBank:UI.lastBank,cons:UI.cons,mod:UI.mod,dtab:UI.dtab,flt:UI.flt,rs:UI.rs,re:UI.re,rng:UI.rng,obk:UI.obk,pf:UI.pf,fm:UI.fm,mq:UI.mq,open:UI.open,fs:UI.fs,cly:UI.cly,clfx:UI.clfx,mgfx:UI.mgfx})}
 const savedText=()=>savedAt?`저장됨 ${pad(savedAt.getHours())}:${pad(savedAt.getMinutes())}`:'이 브라우저에 자동 저장';
 
 /* ---------- domain calcs (all return MXN) ---------- */
@@ -4348,7 +4348,7 @@ function mgDetailHTML(ym,i){const G=mgG(ym);if(!G)return '';const P=G.pl,r=P.row
 
 // 경영회의자료가 없는 달은 앱 자료(재무제표·제조원가·급여·재고)로 같은 양식을 만들어 보여줌. 목표·평균은 직전 경영회의자료의 값을 씀
 function mgPrev(ym){const ks=Object.keys(MG()).filter(k=>k<ym).sort();return ks.length?MG()[ks[ks.length-1]]:null}
-function mgMonths(){const S=new Set(Object.keys(MG()));const t=TODAY.slice(0,7);for(let d=new Date(+t.slice(0,4),+t.slice(5,7)-1,1),i=0;i<12;i++,d.setMonth(d.getMonth()-1))S.add(d.getFullYear()+'-'+pad(d.getMonth()+1));return [...S].sort().reverse()}
+function mgMonths(){const S=new Set(Object.keys(MG()).concat(Object.keys(MGP())));const t=TODAY.slice(0,7);for(let d=new Date(+t.slice(0,4),+t.slice(5,7)-1,1),i=0;i<12;i++,d.setMonth(d.getMonth()-1))S.add(d.getFullYear()+'-'+pad(d.getMonth()+1));return [...S].sort().reverse()}
 function mgAuto(ym){const pv=mgPrev(ym),fx=pv&&+pv.fx||78,K=v=>Math.round((v||0)*fx/1e6),mn=+ym.slice(5,7)+'월',pmn=(+ym.slice(5,7)+10)%12+1+'월';
   const st=ym+'-01',p=period(st,'month'),end=p.end<TODAY?p.end:TODAY,q={start:p.start,end},part=end<p.end;
   const I=income(q),m=mfgCalc(q),e=a=>(m.ex||{})[a]||0,sx=a=>expBy('판관비용',a,q);
@@ -4402,9 +4402,11 @@ function mgAuto(ym){const pv=mgPrev(ym),fx=pv&&+pv.fx||78,K=v=>Math.round((v||0)
     pl:{cols,act:mn+' 실적',tgt:mn+' 목표',next:pmn+' 실적',rows},notes,trend,inv,hc}}
 
 function mgYm(){const ks=Object.keys(MG()).sort();return /^\d{4}-\d{2}$/.test(UI.mgym||'')?UI.mgym:ks[ks.length-1]||TODAY.slice(0,7)}
-const mgG=y=>MG()[y]||mgAuto(y);
-function mgToolbar(){const y=mgYm(),L=mgMonths();
-  return `<div class="chips" role="group" aria-label="보고 월"><label class="chip on" style="display:inline-flex;align-items:center;gap:6px">보고 월 <select data-mgsel="1" aria-label="보고 월 선택" style="font:inherit;border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer">${L.map(k=>`<option value="${k}"${k===y?' selected':''} style="color:#1D2D3E">${+k.slice(0,4)}년 ${+k.slice(5,7)}월 · ${MG()[k]?'경영회의자료':'앱 자료'}</option>`).join('')}</select></label></div>`}
+// 지정 환율 = 경영회의자료 또는 앱 자료(결산 지정 환율), 페소 기능통화 = closing book 장부(US$ 일자별 DOF 환율 → 페소 × 78원) 자료 DB.mgmtP[ym]
+const MGP=()=>DB.mgmtP||{},mgPeso=()=>UI.mgfx==='peso';
+const mgG=y=>mgPeso()?(MGP()[y]||null):(MG()[y]||mgAuto(y));
+function mgToolbar(){const y=mgYm(),L=mgMonths(),pe=mgPeso();
+  return `<div class="chips" role="group" aria-label="경영실적 환율"><button class="chip${pe?'':' on'}" data-mgfx="0" aria-pressed="${!pe}" title="경영회의자료 또는 앱 결산 자료 (지정 환율)">지정 환율</button><button class="chip${pe?' on':''}" data-mgfx="peso" aria-pressed="${pe}" title="closing book 장부 기준: US$ 거래를 일자별 DOF 환율로 페소 환산 후 × 78원">페소 기능통화</button></div><div class="chips" role="group" aria-label="보고 월"><label class="chip on" style="display:inline-flex;align-items:center;gap:6px">보고 월 <select data-mgsel="1" aria-label="보고 월 선택" style="font:inherit;border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer">${L.map(k=>`<option value="${k}"${k===y?' selected':''} style="color:#1D2D3E">${+k.slice(0,4)}년 ${+k.slice(5,7)}월 · ${pe?(MGP()[k]?'closing book':'자료 없음'):MG()[k]?'경영회의자료':'앱 자료'}</option>`).join('')}</select></label></div>`}
 const mgN=v=>v==null||v===''?'<span class="muted">–</span>':`<span class="${v<0?'neg':''}">${nf0.format(v)}</span>`;
 const mgP=v=>isFinite(v)?(v*100).toFixed(1)+'%':'–';
 // 달성률: 수익 항목은 실적÷목표, 비용 항목은 목표÷실적 (경영회의자료와 같은 방식). 목표나 실적이 0 이하이면 표시하지 않음
@@ -4469,6 +4471,7 @@ function mgScrap(G){const S=G.scrap;if(!S)return '';const m=S.m;
     <tr><td>투입중량</td>${S.in.map(v=>`<td class="n">${nf0.format(v)}</td>`).join('')}</tr><tr><td>스크랩중량</td>${S.sc.map(v=>`<td class="n">${nf0.format(v)}</td>`).join('')}</tr>
     <tr class="sub"><td>스크랩율</td>${S.in.map((v,i)=>`<td class="n">${v?Math.round(S.sc[i]/v*100)+'%':'–'}</td>`).join('')}</tr></tbody></table></div></div>`}
 function mgPage(){const y=mgYm(),G=mgG(y);
+  if(!G&&mgPeso())return `<div class="content"><div class="card"><div class="empty">${+y.slice(0,4)}년 ${+y.slice(5,7)}월 페소 기능통화 (closing book) 자료가 아직 없습니다. closing book 엑셀을 받으면 Claude에게 경영실적 자료를 만들어 달라고 말해 주세요.</div></div></div>`;
   if(!G)return `<div class="content"><div class="card"><div class="empty">경영회의자료가 아직 없습니다. PDF를 YSM 자료함\\경영회의자료 폴더에 넣고 Claude에게 반영해 달라고 말해 주세요.</div></div></div>`;
   const P=G.pl,C=P.cols,v=l=>(P.rows.find(r=>r[0]===l)||[0,0,0,[]])[3],a=C.indexOf(P.act),t=C.indexOf(P.tgt),s=v('매출액'),gp=v('매출총이익'),op=v('영업이익'),ni=v('순이익');
   const S=G.scrap,si=S?S.in.length-1:-1;
@@ -6652,6 +6655,8 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(j&&!isX&&j.clFx&&typeof j.clFx==='object'){const F=DB.clFx=DB.clFx||{daily:{}};F.daily=F.daily||{};Object.keys(j.clFx.daily||{}).forEach(d=>{const v=+j.clFx.daily[d];if(validD(d)&&v>0)F.daily[d]=v});if(j.clFx.src)F.src=String(j.clFx.src);if(Array.isArray(j.clFx.other))F.other=j.clFx.other;if(j.clFx.hist&&typeof j.clFx.hist==='object')F.hist=Object.assign({},F.hist||{},j.clFx.hist);if(j.clFx.usdHist&&typeof j.clFx.usdHist==='object')F.usdHist=Object.assign({},F.usdHist||{},j.clFx.usdHist);by.repcl=(by.repcl||0)+1;n++;j.rows=j.rows||{}}
       if(j&&!isX&&j.clNote&&typeof j.clNote==='object'){const N=DB.clNote=DB.clNote||{};Object.keys(j.clNote).forEach(ym=>{N[ym]=Object.assign({},N[ym]||{},j.clNote[ym])});by.repcl=(by.repcl||0)+1;n++;j.rows=j.rows||{}}
       if(j&&!isX&&j.clHist&&typeof j.clHist==='object'){DB.clHist=Object.assign({},DB.clHist||{},j.clHist);by.repcl=(by.repcl||0)+1;n++;j.rows=j.rows||{}}
+      // 페소 기능통화 경영실적 (closing book 기준): mgmtP {ym,...} → DB.mgmtP[ym]
+      if(j&&!isX&&j.mgmtP&&/^\d{4}-\d\d$/.test(j.mgmtP.ym||'')){DB.mgmtP=Object.assign({},DB.mgmtP||{},{[j.mgmtP.ym]:j.mgmtP});UI.mgym=j.mgmtP.ym;UI.mgfx='peso';by.repm=(by.repm||0)+1;n++;j.rows=j.rows||{}}
       if(j&&!isX&&j.mgmt&&j.mgmt.ym){DB.mgmt=Object.assign({},DB.mgmt||{},{[j.mgmt.ym]:j.mgmt});UI.mgym=j.mgmt.ym;by.repm=(by.repm||0)+1;n++;j.rows=j.rows||{}}
       // closing book (경영회의자료 폴더 엑셀): 여러 달 경영실적 mgmts [{ym,...}], 월말 재고 장부 invBook {ym:{usd,mxn,moldMxn}}, 기초 시산표 opening {date,groups,othA,othL} (같은 달·같은 키는 새 자료로 바꿈)
       if(j&&!isX&&Array.isArray(j.mgmts)){const M=Object.assign({},DB.mgmt||{});j.mgmts.forEach(g=>{if(!g||!/^\d{4}-\d\d$/.test(g.ym||''))return;if(M[g.ym]&&!M[g.ym].hist&&g.hist)return;M[g.ym]=g;by.repm=(by.repm||0)+1;n++});DB.mgmt=M;j.rows=j.rows||{}}
@@ -6682,12 +6687,13 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
   if(IB.ok){await ibScan(true);syncQueue(20000)}try{renderNav()}catch(e){}})();
 setInterval(()=>{if(IB.ok&&document.visibilityState==='visible')ibScan(true)},60000);
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.mgsel){UI.mgym=t.value;renderMain()}});
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-mgfx]');if(!t)return;UI.mgfx=t.dataset.mgfx==='peso'?'peso':'';saveUI();renderMain()});
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.clsel){UI.cly=t.value;saveUI();renderMain()}});
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-clfx]');if(!t)return;UI.clfx=t.dataset.clfx==='usd'?'usd':t.dataset.clfx==='1';saveUI();renderMain()});
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261214-072809';let VER_NEW=false;
+const APP_VER='20261214-074551';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
