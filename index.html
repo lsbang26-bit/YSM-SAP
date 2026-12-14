@@ -1876,8 +1876,12 @@ document.addEventListener('pointerdown',e=>{const b=e.target.closest&&e.target.c
 const MODS={
   cash:{name:'경리자료',desc:'입금·출금 전표와 기간 현금 흐름. 분류를 고르면 그 분류의 계정과목만 선택됩니다.',data:'cash',dated:true,tight:1,
     cols:[C('date','일자','date'),BANKC,C('type','구분','sel',{opts:['입금','출금'],pill:1}),C('cat','분류','sel',{opts:[...CATS4,'매출수입','영업외수익','영업외비용','유동부채','세금납부','보통예금'],pill:1}),ACCT,
-      C('party','거래처','text',{sug:'parties'}),C('memo','적요','text',{wide:1}),CUR,C('fx','환율 (US$ 건)','num',{noTable:1,opt:1}),SUB(),IVAF,VATR(),TOT(),FACTC,UUIDC],
-    filters:[['bank','은행'],['type','구분'],['cat','분류'],['account','계정과목'],['party','거래처'],['memo','적요','text'],['amount','금액','range']],
+      C('party','거래처','text',{sug:'parties'}),C('memo','적요','text',{wide:1}),CUR,C('fx','환율 (US$ 건)','num',{noTable:1,opt:1}),SUB(),IVAF,VATR(),TOT(),FACTC,UUIDC,
+      C('pum','기안일','calc',{calc:r=>{const p=pumOf(r)||(r.link&&r.linkMod==='ap'?pumOf({id:r.link}):null);return p?p.date||'':''},view:r=>{if(r.type!=='출금')return '';const own=pumOf(r),p=own||(r.link&&r.linkMod==='ap'?pumOf({id:r.link}):null),t=p?(p.no?'제 '+p.no+'호':'')+(p.title?' · '+p.title:'')+(p.fin?' · 최종 승인 '+p.fin:''):'';
+        if(p&&!own)return `<span title="${esc(t+' · 외상매입 Factura에 연결된 품의서')}">${esc(p.date||'')}</span>`;if(r.link&&r.linkMod==='ap')return '<span class="muted" title="외상매입 Factura에서 품의서를 연결합니다">–</span>';
+        return p?`<button type="button" data-pumap="${r.id}" title="${esc(t+' · 눌러서 바꾸기')}" style="background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted">${esc(p.date||'날짜 없음')}</button>`:`<button type="button" data-pumap="${r.id}" title="품의서 없음 · 눌러서 연결" class="muted" style="background:none;border:0;padding:0;font:inherit;cursor:pointer">–</button>`}}),
+      C('pumSt','품의','calc',{noTable:1,calc:r=>r.type!=='출금'?'':(pumOf(r)||(r.link&&r.linkMod==='ap'&&pumOf({id:r.link})))?'품의':'미품의'})],
+    filters:[['bank','은행'],['type','구분'],['cat','분류'],['account','계정과목'],['party','거래처'],['memo','적요','text'],['amount','금액','range'],['pumSt','품의']],
     footSplit:{k:'type',plus:'입금',minus:'출금'},
     kpis:(rows,p)=>{const open=cashBefore(p.start),i=sumBy(rows.filter(r=>r.type==='입금'),M('amount')),o=sumBy(rows.filter(r=>r.type==='출금'),M('amount'));
       return[kv('기초 잔액',money(open),p.start+' 기준'),kv('입금',money(i),rows.filter(r=>r.type==='입금').length+'건','good'),kv('출금',money(o),rows.filter(r=>r.type==='출금').length+'건','bad'),kv('기말 잔액',money(open+i-o),'순증감 '+plain(i-o),open+i-o<0?'bad':'')]},
@@ -6580,20 +6584,24 @@ const PUM_STOP=new Set(['sociedad','anonima','capital','variable','mexico','serv
 const pumTok=n=>normName(n).split(' ').filter(w=>w.length>=4&&!PUM_STOP.has(w));
 function pumVsim(a,b){const A=pumTok(a),B=new Set(pumTok(b));if(!A.length||!B.size)return false;return A.some(w=>B.has(w))}
 const pumFo=f=>String(f||'').trim().replace(/^0+/,'').toUpperCase();
+// 경리자료 중 품의 대상: 출금이면서 외상매입 지급(연결) 전표·계좌 이체·급여·세금·차입금 상환이 아닌 건
+const pumCashOk=r=>r.type==='출금'&&!(r.link&&r.linkMod==='ap')&&!['보통예금','세금납부','유동부채'].includes(r.cat)&&r.account!=='계좌 이체'&&!isPayCash(r);
+const pumRowOf=id=>DB.ap.find(x=>x.id===id)||DB.cash.find(x=>x.id===id)||null;
+const pumParty=r=>'vendor' in r?(r.vendor||''):(r.party||'')+' '+(r.memo||'');
 function pumCands(p,all){const used=all?null:new Set(PUMS().flatMap(x=>x.ap||[])),rej=new Set(p.rej||[]),ref=p.fecha||p.date;
-  return DB.ap.filter(r=>!rej.has(r.id)&&(!used||!used.has(r.id))&&+r.amount>0&&(r.cur||'MXN')===(p.cur||'MXN')&&Math.abs(+r.amount-+p.total)<=Math.max(1,+p.total*0.005)&&pumVsim(p.vendor,r.vendor)&&validD(r.date)&&(!validD(ref)||Math.abs(diffD(r.date,ref))<=90))
+  return DB.ap.concat(DB.cash.filter(pumCashOk)).filter(r=>!rej.has(r.id)&&(!used||!used.has(r.id))&&+r.amount>0&&(r.cur||'MXN')===(p.cur||'MXN')&&Math.abs(+r.amount-+p.total)<=Math.max(1,+p.total*0.005)&&pumVsim(p.vendor,pumParty(r))&&validD(r.date)&&(!validD(ref)||Math.abs(diffD(r.date,ref))<=90))
     .sort((a,b)=>(p.folio&&pumFo(b.folio)===pumFo(p.folio))-(p.folio&&pumFo(a.folio)===pumFo(p.folio))||(validD(ref)?Math.abs(diffD(a.date,ref))-Math.abs(diffD(b.date,ref)):0))}
 function pumMatch(){let n=0;PUMS().forEach(p=>{if((p.ap&&p.ap.length)||!(+p.total>0)||!p.vendor)return;const C=pumCands(p);if(C.length){p.ap=[C[0].id];n++}});if(n)pumReset();return n}
 function pumMerge(x,file,fk){if(!x)return 0;const P=PUMS(),key=String(x.no||'').trim();let p=key?P.find(q=>q.no===key):null;if(!p&&file)p=P.find(q=>q.file===file);
   if(!p){if(!key&&!file)return 0;p={id:uid(),ap:[]};P.push(p)}
   ['no','date','fin','title','drafter','dept','st'].forEach(k=>{if(x[k])p[k]=x[k]});['vendor','folio','fecha','cur'].forEach(k=>{if(x[k]&&(!p[k]||x.byClaude||k==='cur'&&!p.vendor))p[k]=x[k]});if(+x.total>0&&(!(+p.total>0)||x.byClaude))p.total=+x.total;
-  if(Array.isArray(x.ap)&&x.ap.length)p.ap=x.ap.filter(id=>DB.ap.some(r=>r.id===id));if(file){p.file=file;p.fk=fk}pumReset();return 1}
-function pumModal(){const r=DB.ap.find(x=>x.id===modal.id);if(!r)return '';const cur=pumOf(r),P=PUMS(),tot=+r.amount||0,
-    sc=p=>(pumVsim(p.vendor||'',r.vendor)?0:1e6)+(+p.total>0?Math.abs(+p.total-tot)/Math.max(1,tot)*1e4:5e3)+(validD(p.date)&&validD(r.date)?Math.abs(diffD(p.date,r.date)):999),
+  if(Array.isArray(x.ap)&&x.ap.length)p.ap=x.ap.filter(id=>pumRowOf(id));if(file){p.file=file;p.fk=fk}pumReset();return 1}
+function pumModal(){const r=pumRowOf(modal.id);if(!r)return '';const isC=!DB.ap.includes(r);const cur=pumOf(r),P=PUMS(),tot=+r.amount||0,
+    sc=p=>(pumVsim(p.vendor||'',pumParty(r))?0:1e6)+(+p.total>0?Math.abs(+p.total-tot)/Math.max(1,tot)*1e4:5e3)+(validD(p.date)&&validD(r.date)?Math.abs(diffD(p.date,r.date)):999),
     free=P.filter(p=>p!==cur&&!(p.ap||[]).length).sort((a,b)=>sc(a)-sc(b)).slice(0,40),
     row=(p,btn)=>`<tr><td>${esc(p.date||'')}</td><td>${esc(p.fin||'')}</td><td>${esc(p.no||'')}</td><td>${esc(p.title||'')}</td><td>${esc(p.vendor||'')}</td><td class="n">${+p.total>0?fmtCur(+p.total,p.cur||'MXN',1):''}</td><td>${esc(p.folio||'')}</td><td class="c">${btn}</td></tr>`;
   return `<div class="modal-bg"><div class="modal lg" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">품의서 연결</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
-    <div class="mbody" style="display:grid;gap:12px"><div><b>${esc(r.vendor||'')}</b> · Factura ${esc(r.folio||'–')} · ${esc(r.date||'')} · ${fmtCur(tot,r.cur||'MXN',1)}</div>
+    <div class="mbody" style="display:grid;gap:12px"><div><b>${esc(isC?(r.party||''):(r.vendor||''))}</b>${isC?` · ${esc(r.memo||'')} · ${esc(bankOf(r)||'')}`:` · Factura ${esc(r.folio||'–')}`} · ${esc(r.date||'')} · ${fmtCur(tot,r.cur||'MXN',1)}</div>
     <div class="tw" style="max-height:56vh;overflow:auto"><table class="tight"><thead><tr><th>기안일</th><th>최종 승인</th><th>문서번호</th><th>제목</th><th>공급사</th><th class="n">합계</th><th>Factura</th><th class="c"></th></tr></thead><tbody>
     ${cur?row(cur,`<button class="btn" data-pumun="${cur.id}">연결 해제</button>`):''}
     ${free.map(p=>row(p,`<button class="btn" data-pumlink="${p.id}">연결</button>`)).join('')||(cur?'':'<tr><td colspan="8" class="muted">연결할 품의서가 없습니다. 자료함\\품의서 폴더에 저장하면 자동으로 읽습니다</td></tr>')}
@@ -6679,7 +6687,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261214-072057';let VER_NEW=false;
+const APP_VER='20261214-072442';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6946,7 +6954,7 @@ document.addEventListener('dblclick',e=>{const c=e.target.closest&&e.target.clos
   ta.addEventListener('blur',()=>{const N=DB.clNote=DB.clNote||{},o=N[ym]=N[ym]||{},t=ta.value.trim();if(t)o[key]=t;else if(/fx$/.test(ym))o[key]='';else delete o[key];save();renderMain()})});
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-pumap],[data-pumlink],[data-pumun]');if(!b)return;e.preventDefault();e.stopPropagation();const d=b.dataset;
   if(d.pumap){modal={type:'pum',id:d.pumap};renderModal();return}
-  const r=modal&&modal.type==='pum'&&DB.ap.find(x=>x.id===modal.id);if(!r)return;
+  const r=modal&&modal.type==='pum'&&pumRowOf(modal.id);if(!r)return;
   if(d.pumun){const p=PUMS().find(x=>x.id===d.pumun);if(p){p.ap=(p.ap||[]).filter(id=>id!==r.id);p.rej=uniq([...(p.rej||[]),r.id])}}
   if(d.pumlink){const old=pumOf(r);if(old){old.ap=(old.ap||[]).filter(id=>id!==r.id);old.rej=uniq([...(old.rej||[]),r.id])}const p=PUMS().find(x=>x.id===d.pumlink);if(p){p.ap=uniq([...(p.ap||[]),r.id]);p.rej=(p.rej||[]).filter(id=>id!==r.id)}}
   pumReset();save();closeModal();renderMain();toast(d.pumlink?'품의서를 연결했습니다':'품의서 연결을 해제했습니다')},true);
