@@ -1898,10 +1898,11 @@ const MODS={
   cit:{name:'법인세',desc:'멕시코 법인세법(LISR) 기준 법인세(ISR 30%)를 자동 계산합니다. 연간 추정과 월별 예정납부(Pagos provisionales)',page:()=>citPage(),toolbar:fsToolbar},
   vat:{name:'부가세',desc:'멕시코 부가세법(LIVA) 기준 현금주의 부가세(IVA)를 자동 계산합니다. 매출세액, 매입세액, 수입 부가세, 납부액',page:()=>vatPage(),toolbar:fsToolbar},
   ap:{name:'외상매입',desc:'공급사 매입 채무와 지급 현황. 분류를 고르면 그 분류의 계정과목만 선택됩니다.',data:'ap',dated:true,tight:1,
-    filters:[['vendor','공급사'],['folio','Factura','text'],['cat','분류'],['dept','부서'],['account','계정과목'],['item','품목','text'],['cur','통화'],['amount','합계','range'],['st','상태']],fsum:1,
+    filters:[['vendor','공급사'],['folio','Factura','text'],['cat','분류'],['dept','부서'],['account','계정과목'],['item','품목','text'],['cur','통화'],['amount','합계','range'],['st','상태'],['pumSt','품의']],fsum:1,
     cols:[C('date','거래일','date',{opt:1}),C('vendor','공급사','text',{sug:'suppliers'}),C('folio','Factura #','text',{opt:1,view:r=>(String(r.folio||'').trim()?esc(r.folio):'<span class="muted">–</span>')+(isAdv(r)?` <span class="cnto" title="선지급한 금액 중 아직 Factura에 적용하지 않은 금액">선급금 잔액 ${fmtCur(advLeft(r),r.cur||'MXN',1)}</span>`:'')+(advOn(r)>0.004?` <span class="cnto" title="선급금에서 적용한 금액">선급금 −${nf2.format(advOn(r))}</span>`:'')+(+r.amount<0&&String(r.cnFor||'').trim()?` <span class="cnto${apCnTarget(r)?'':' bad'}" title="${apCnTarget(r)?'이 Factura 잔액에서 차감':'같은 공급사·통화에 이 번호의 Factura가 없습니다'}">→ ${esc(r.cnFor)}</span>`:'')+(apCreditN(r)>0.004?` <span class="cnto" title="적용된 Credit Note">CN −${nf2.format(apCreditN(r))}</span>`:'')}),C('cat','분류','sel',{opts:[...CATS4,'영업외수익'],pill:1}),C('dept','부서','sel',{opts:['',...DEPTS],opt:1}),ACCT,C('item','품목','text',{wide:1}),C('qty','수량','num',{opt:1,keepBlank:1,view:r=>+r.qty?nfq.format(+r.qty):''}),C('price','단가','money2',{opt:1,keepBlank:1,view:r=>+r.price?fmtCur(+r.price,r.cur,1):''}),UUIDC,CUR,
       C('fx','환율 (US$ 건)','num',{noTable:1,opt:1,regHide:1}),SUB({sum:1}),C('disc','할인','money',{sum:1,opt:1}),C('ivaRet','부가세 Ret','money',{sum:1,opt:1}),C('isrRet','ISR Ret','money',{sum:1,opt:1}),Object.assign({},IVAF,{regHide:1,opt:1}),C('ivaAmt','부가세','money',{noTable:1,opt:1,keepBlank:1}),VATR({sum:1,l:'부가세'}),TOT({sum:1,form:1,keepBlank:1}),Object.assign({},FACTC,{noTable:1,regHide:1,opt:1}),C('paid','지급액','money',{sum:1,regHide:1,opt:1}),C('terms','크레딧 텀(일)','num',{opt:1,keepBlank:1}),C('due','지급기일','date',{opt:1}),C('odDays','연체일','calc',{n:1,calc:r=>{const b=apBal(r);return b>0.5&&validD(r.due)&&r.due<TODAY?diffD(r.due,TODAY):''},view:r=>{const b=apBal(r);return b>0.5&&validD(r.due)&&r.due<TODAY?`<span class="neg">${diffD(r.due,TODAY)}일</span>`:''}}),
-      C('bal','잔액','money',{sum:1,calc:apBal}),C('st','상태','calc',{calc:r=>!isAdv(r)&&+r.amount<0?(apCnTarget(r)?'CN 적용':r.cnDone?'CN 완료':'CN 미적용'):isAdv(r)&&advToPay(r)>0.005?dueStatus(advToPay(r)*rowFx(r),r.due):isAdv(r)&&apBal(r)<-0.005?'선급':dueStatus(apBal(r),r.due),pill:1,act:{mod:'ap',label:'지급 완료',show:r=>apBal(r)>0.5||isAdv(r)&&advToPay(r)>0.005}})],
+      C('bal','잔액','money',{sum:1,calc:apBal}),C('st','상태','calc',{calc:r=>!isAdv(r)&&+r.amount<0?(apCnTarget(r)?'CN 적용':r.cnDone?'CN 완료':'CN 미적용'):isAdv(r)&&advToPay(r)>0.005?dueStatus(advToPay(r)*rowFx(r),r.due):isAdv(r)&&apBal(r)<-0.005?'선급':dueStatus(apBal(r),r.due),pill:1,act:{mod:'ap',label:'지급 완료',show:r=>apBal(r)>0.5||isAdv(r)&&advToPay(r)>0.005}}),
+      C('pum','품의일','calc',{calc:r=>{const p=pumOf(r);return p?p.date||'':''},view:r=>{const p=pumOf(r);return p?`<button type="button" data-pumap="${r.id}" title="${esc((p.no?'제 '+p.no+'호':'')+(p.title?' · '+p.title:'')+(p.fin?' · 최종 승인 '+p.fin:'')+' · 눌러서 바꾸기')}" style="background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted">${esc(p.date||'날짜 없음')}</button>`:(apBal(r)>0.5&&+r.amount>0?`<button type="button" data-pumap="${r.id}" title="지급 전인데 품의서가 없습니다 · 눌러서 연결" style="background:none;border:0;padding:0;font:inherit;cursor:pointer;color:var(--bad)">미품의</button>`:`<button type="button" data-pumap="${r.id}" title="품의서 없음 · 눌러서 연결" class="muted" style="background:none;border:0;padding:0;font:inherit;cursor:pointer">–</button>`)}}),C('pumSt','품의','calc',{noTable:1,calc:r=>pumOf(r)?'품의':'미품의'})],
     kpis:(rows,p)=>{const all=DB.ap.filter(r=>r.date<=p.end),od=all.filter(r=>dueStatus(apBal(r),r.due)==='연체');return[kv('기간 매입액',money(sumBy(rows,M('amount'))),rows.length+'건'),kv('기간분 미지급',money(sumBy(rows,apBal))),
       kv('전체 미지급 잔액',money(sumBy(all,apBal)),p.end+' 기준','warn'),kv('연체',od.length+'건',plain(sumBy(od,apBal)),od.length?'bad':'')]},
     trend:{l:'기간별 매입액',fn:rows=>sumBy(rows,M('amount')),money:1},
@@ -5614,6 +5615,7 @@ function renderModal(){
   if(modal&&modal.type==='krpay'){host.innerHTML=krPayModal();return}
   if(modal&&modal.type==='kred'){host.innerHTML=krEditModal();const q=host.querySelector('[name="var"]');if(q)q.focus();return}
   if(modal&&modal.type==='dup'){host.innerHTML=dupModal();return}
+  if(modal&&modal.type==='pum'){host.innerHTML=pumModal();return}
   if(modal&&modal.type==='armatch'){host.innerHTML=arMatchModal();const q=host.querySelector('[name="am_amt"]');if(q&&!modal.run)q.focus();return}
   if(modal&&modal.type==='banktx'){host.innerHTML=bankTxModal(modal);return}
   if(modal&&modal.type==='stkprod'){host.innerHTML=stkProdModal(modal);return}
@@ -6555,6 +6557,47 @@ function ibAdd(mod,x){const m=MODS[mod];if(!m||!Array.isArray(DB[m.data]))return
 // 같은 거래처의 같은 Factura #가 이미 있으면 그 건을 돌려줌 (외상매입·외상매출)
 function folioDup(mod,r){if(mod!=='ap'&&mod!=='ar')return null;const fo=String(r.folio||'').trim().replace(/^0+/,'').toUpperCase();if(!fo)return null;const pk=mod==='ap'?'vendor':'customer',pn=normName(r[pk]||'');
   return DB[mod].find(x=>x.id!==r.id&&String(x.folio||'').trim().replace(/^0+/,'').toUpperCase()===fo&&normName(x[pk]||'')===pn&&(+x.amount<0)===(+r.amount<0))||null}
+// 품의서 (전자결재 HTML을 작업폴더 YSM 자료함\\품의서에 저장): 문서번호·기안일·결재 시각·제목을 앱이 읽고, 본문이 글자면 공급사·합계·Factura도 읽음.
+// 본문이 그림인 품의서는 Claude가 pumi [{no,vendor,total,cur,folio,fecha}] 로 채움. 공급사·합계(±0.5%)·날짜(±90일)가 맞는 외상매입 건에 자동 연결 → 외상매입 "품의일" 칸
+const PUMS=()=>Array.isArray(DB.pumi)?DB.pumi:(DB.pumi=[]);let PUMX=null;
+const pumReset=()=>{PUMX=null};
+function pumOf(r){if(!PUMX){PUMX=new Map();PUMS().forEach(p=>(p.ap||[]).forEach(id=>PUMX.set(id,p)))}return PUMX.get(r.id)||null}
+function pumTxt(h){const d=new DOMParser().parseFromString(h,'text/html');d.querySelectorAll('script,style,noscript').forEach(x=>x.remove());const T=[],w=d.createTreeWalker(d.body||d.documentElement,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){const v=n.nodeValue.replace(/\s+/g,' ').trim();if(v)T.push(v)}return T}
+// 전자결재 머리글(기안일)은 mm-dd-yyyy (us=1), 본문 FECHA는 dd/mm/yyyy. 둘 다 될 수 있는 날짜만 기준일(ref)에 가까운 쪽으로 고름
+function pumDate(s,ref,us){s=String(s||'');let m=s.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);if(m){const v=`${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;return validD(v)&&!isNaN(pd(v))?v:''}
+  m=s.match(/(\d{1,2})[-./](\d{1,2})[-./](\d{4})/);if(!m)return '';const ok=v=>validD(v)&&+v.slice(5,7)<=12&&+v.slice(8)<=31,a=`${m[3]}-${pad(+m[2])}-${pad(+m[1])}`,b=`${m[3]}-${pad(+m[1])}-${pad(+m[2])}`;
+  if(!ok(a))return ok(b)?b:'';if(!ok(b)||a===b)return a;if(us===1)return b;if(us===0)return a;const R=ref||TODAY,sc=v=>Math.abs(diffD(v,R))+(v>R?400:0);return sc(a)<=sc(b)?a:b}
+const pumMoney=s=>{const m=String(s||'').replace(/\s/g,'').match(/-?[\d,]+\.\d{1,2}|-?\d[\d,]*/);return m?+m[0].replace(/,/g,'')||0:0};
+function pumParse(h,ref){const T=pumTxt(h),J=T.join(' '),K=x=>x.replace(/\s/g,'').toUpperCase(),at=(...L)=>{const i=T.findIndex(x=>L.includes(K(x)));return i>=0?(T[i+1]||''):''};
+  const no=((J.match(/제\s*(\d{4}\s*[^호]{1,40}?)\s*호/)||[])[1]||'').replace(/\s+/g,' ').trim(),date=pumDate(at('기안일'),ref,1),A=[];
+  T.forEach((x,i)=>{if(/^(기안|승인|승인\(합의\)|합의|전결|반려)$/.test(x)){const m=String(T[i+1]||'').match(/^(\d{1,2})\/(\d{1,2})\s+(\d{1,2}:\d{2})$/);if(m)A.push({k:x,a:+m[1],b:+m[2],t:m[3]})}});
+  let fin='';const L=A[A.length-1];if(L&&date){const y=+date.slice(0,4),c=[[L.a,L.b],[L.b,L.a]].map(([mm,dd])=>mm<=12&&dd<=31?`${y}-${pad(mm)}-${pad(dd)}`:'').filter(v=>v&&v>=date).sort();fin=c[0]||''}
+  const LBL=['PROVEEDOR','FORMADEPAGO','FECHA','ÁREA','AREA','FACTURA','SUBTOTAL','IVA','TOTAL'],val=lab=>{const i=T.findIndex(x=>K(x)===lab);if(i<0)return '';const v=T[i+1]||'';return LBL.includes(K(v))?'':v};
+  const tot=(()=>{const i=T.map(K).lastIndexOf('TOTAL');return i>=0?pumMoney(T[i+1]):0})(),cur=/US\$|USD|D[OÓ]LAR/i.test(J)&&!/MXN|PESOS/i.test(J)?'USD':'MXN';
+  return {no,date,fin,title:at('제목').trim(),drafter:at('기안자').trim(),dept:at('기안부서').trim(),st:A.some(x=>x.k==='반려')?'반려':'결재',vendor:val('PROVEEDOR').trim(),total:tot>0?tot:0,cur,folio:val('FACTURA').trim(),fecha:pumDate(val('FECHA'),date||ref,0)}}
+// 공급사 이름 비교: 회사 형태·흔한 단어를 빼고 4글자 이상 단어가 하나라도 같으면 같은 업체로 봄
+const PUM_STOP=new Set(['sociedad','anonima','capital','variable','mexico','servicios','grupo','comercial','comercializadora','industrial','industrias','internacional','distribuidora','company','corporation','limited','de','sa','cv','rl','sapi','s','a','c','v']);
+const pumTok=n=>normName(n).split(' ').filter(w=>w.length>=4&&!PUM_STOP.has(w));
+function pumVsim(a,b){const A=pumTok(a),B=new Set(pumTok(b));if(!A.length||!B.size)return false;return A.some(w=>B.has(w))}
+const pumFo=f=>String(f||'').trim().replace(/^0+/,'').toUpperCase();
+function pumCands(p,all){const used=all?null:new Set(PUMS().flatMap(x=>x.ap||[])),rej=new Set(p.rej||[]),ref=p.fecha||p.date;
+  return DB.ap.filter(r=>!rej.has(r.id)&&(!used||!used.has(r.id))&&+r.amount>0&&(r.cur||'MXN')===(p.cur||'MXN')&&Math.abs(+r.amount-+p.total)<=Math.max(1,+p.total*0.005)&&pumVsim(p.vendor,r.vendor)&&validD(r.date)&&(!validD(ref)||Math.abs(diffD(r.date,ref))<=90))
+    .sort((a,b)=>(p.folio&&pumFo(b.folio)===pumFo(p.folio))-(p.folio&&pumFo(a.folio)===pumFo(p.folio))||(validD(ref)?Math.abs(diffD(a.date,ref))-Math.abs(diffD(b.date,ref)):0))}
+function pumMatch(){let n=0;PUMS().forEach(p=>{if((p.ap&&p.ap.length)||!(+p.total>0)||!p.vendor)return;const C=pumCands(p);if(C.length){p.ap=[C[0].id];n++}});if(n)pumReset();return n}
+function pumMerge(x,file,fk){if(!x)return 0;const P=PUMS(),key=String(x.no||'').trim();let p=key?P.find(q=>q.no===key):null;if(!p&&file)p=P.find(q=>q.file===file);
+  if(!p){if(!key&&!file)return 0;p={id:uid(),ap:[]};P.push(p)}
+  ['no','date','fin','title','drafter','dept','st'].forEach(k=>{if(x[k])p[k]=x[k]});['vendor','folio','fecha','cur'].forEach(k=>{if(x[k]&&(!p[k]||x.byClaude||k==='cur'&&!p.vendor))p[k]=x[k]});if(+x.total>0&&(!(+p.total>0)||x.byClaude))p.total=+x.total;
+  if(Array.isArray(x.ap)&&x.ap.length)p.ap=x.ap.filter(id=>DB.ap.some(r=>r.id===id));if(file){p.file=file;p.fk=fk}pumReset();return 1}
+function pumModal(){const r=DB.ap.find(x=>x.id===modal.id);if(!r)return '';const cur=pumOf(r),P=PUMS(),tot=+r.amount||0,
+    sc=p=>(pumVsim(p.vendor||'',r.vendor)?0:1e6)+(+p.total>0?Math.abs(+p.total-tot)/Math.max(1,tot)*1e4:5e3)+(validD(p.date)&&validD(r.date)?Math.abs(diffD(p.date,r.date)):999),
+    free=P.filter(p=>p!==cur&&!(p.ap||[]).length).sort((a,b)=>sc(a)-sc(b)).slice(0,40),
+    row=(p,btn)=>`<tr><td>${esc(p.date||'')}</td><td>${esc(p.fin||'')}</td><td>${esc(p.no||'')}</td><td>${esc(p.title||'')}</td><td>${esc(p.vendor||'')}</td><td class="n">${+p.total>0?fmtCur(+p.total,p.cur||'MXN',1):''}</td><td>${esc(p.folio||'')}</td><td class="c">${btn}</td></tr>`;
+  return `<div class="modal-bg"><div class="modal lg" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">품의서 연결</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
+    <div class="mbody" style="display:grid;gap:12px"><div><b>${esc(r.vendor||'')}</b> · Factura ${esc(r.folio||'–')} · ${esc(r.date||'')} · ${fmtCur(tot,r.cur||'MXN',1)}</div>
+    <div class="tw" style="max-height:56vh;overflow:auto"><table class="tight"><thead><tr><th>기안일</th><th>최종 승인</th><th>문서번호</th><th>제목</th><th>공급사</th><th class="n">합계</th><th>Factura</th><th class="c"></th></tr></thead><tbody>
+    ${cur?row(cur,`<button class="btn" data-pumun="${cur.id}">연결 해제</button>`):''}
+    ${free.map(p=>row(p,`<button class="btn" data-pumlink="${p.id}">연결</button>`)).join('')||(cur?'':'<tr><td colspan="8" class="muted">연결할 품의서가 없습니다. 자료함\\품의서 폴더에 저장하면 자동으로 읽습니다</td></tr>')}
+    </tbody></table></div></div></div></div>`}
 function dupModal(){const L=modal.list||[],one=L[0];
   return `<div class="modal-bg"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">⚠ Factura # 중복</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
     <div class="mbody" style="display:grid;gap:12px"><p style="margin:0">같은 거래처에 같은 Factura 번호가 이미 등록되어 있습니다. ${modal.src==='ib'?'Claude 자료함의 이 자료는 아직 넣지 않았습니다.':'아직 등록하지 않았습니다.'}</p>
@@ -6576,6 +6619,9 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(/\.xlsx?$/i.test(nm)&&/^급여\//.test(path)&&window.XLSX&&!/^~\$/.test(nm)){let o=null,buf=null;const fl=await e.getFile(),fk=path+nm+'|'+fl.size+'|'+fl.lastModified;IB.nx=IB.nx||new Set();if(IB.nx.has(fk))continue;try{buf=await fl.arrayBuffer();const wb=XLSX.read(new Uint8Array(buf),{type:'array'});o=ibRaya(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:true}))}catch(_){}
         if(!o){IB.nx.add(fk);continue}if(o.cum){IB.nx.add(fk);(IB.cum=IB.cum||[]).push(nm);continue}files++;n+=o.n;if(o.n)by.payroll=(by.payroll||0)+o.n;(DB.inboxLog=DB.inboxLog||[]).unshift({file:path+nm,at:new Date().toISOString(),n:o.n});DB.inboxLog=DB.inboxLog.slice(0,50);
         try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(buf);await t.close();await dir.removeEntry(nm)}catch(_){}continue}
+      // 품의서 폴더: 전자결재 HTML. 파일은 옮기지 않고, 크기·수정 시각이 바뀌었을 때만 다시 읽음
+      if(/\.html?$/i.test(nm)&&/^품의서\//.test(path)){const fl=await e.getFile(),fk=fl.size+'|'+fl.lastModified,key=path+nm;IB.nx=IB.nx||new Set();if(IB.nx.has(key+'|'+fk)||PUMS().some(p=>p.file===key&&p.fk===fk))continue;IB.nx.add(key+'|'+fk);
+        let x=null;try{x=pumParse(await fl.text(),ds(new Date(fl.lastModified)))}catch(_){}if(!x||!(x.no||x.date))continue;if(pumMerge(x,key,fk)){files++;n++;by.pum=(by.pum||0)+1;(DB.inboxLog=DB.inboxLog||[]).unshift({file:key,at:new Date().toISOString(),n:1});DB.inboxLog=DB.inboxLog.slice(0,50)}continue}
       const isX=/\.xml$/i.test(nm);if(!isX&&!/\.ysm\.json$/i.test(nm))continue;let j=null,txt='';try{txt=await (await e.getFile()).text();j=isX?ibXml(txt,path):JSON.parse(txt)}catch(_){}
       if(j&&!isX&&(j.skip||j.fix)){if(Array.isArray(j.skip))DB.ibSkip=[...new Set([...(DB.ibSkip||[]),...j.skip.map(u=>String(u).toLowerCase())])];if(j.fix)DB.ibFix=Object.assign(DB.ibFix||{},j.fix);j.rows=j.rows||{}}
       // Claude가 은행 계좌를 새로 만드는 경우: banks [{name,cur,open,since}] → 같은 이름이 없을 때만 추가 (upd:1 이면 기존 계좌의 기초잔고·기준일을 고침)
@@ -6585,6 +6631,8 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       // 세금 신고 확정액 (ISR, ISN, IVA 폴더): taxdecl [{ym,isrSal,isrHon,ivaRet,isn,file}] → DB.taxdecl[ym] (항목별로 덮어씀)
       if(j&&!isX&&Array.isArray(j.taxdecl)){j.taxdecl.forEach(c=>{if(!c||!/^\d{4}-\d\d$/.test(c.ym||''))return;DB.taxdecl=Object.assign({},DB.taxdecl||{});DB.taxdecl[c.ym]=Object.assign({},DB.taxdecl[c.ym]||{},c);by.paytax=(by.paytax||0)+1;n++});TXC=null;j.rows=j.rows||{}}
       if(j&&!isX&&Array.isArray(j.finiq)){const F=Array.isArray(DB.finiq)?DB.finiq.slice():[];j.finiq.forEach(c=>{if(!c||!validD(c.date)||!(+c.perc>0))return;const k=String(c.no||c.name)+'|'+c.date,i=F.findIndex(x=>String(x.no||x.name)+'|'+x.date===k),v=Object.assign({id:i>=0?F[i].id:uid()},c,{dept:c.dept==='관리'?'관리':'생산'});if(i>=0)F[i]=v;else F.push(v);by.paytax=(by.paytax||0)+1;n++});DB.finiq=F;TXC=null;calcReset();j.rows=j.rows||{}}
+      // Claude가 품의서 본문(그림)을 읽어 공급사·합계·Factura를 채우는 경우: pumi [{no,file,date,fin,title,vendor,total,cur,folio,fecha,ap}] → 같은 문서번호에 합침
+      if(j&&!isX&&Array.isArray(j.pumi)){j.pumi.forEach(x=>{if(pumMerge(Object.assign({},x,{byClaude:1}),x.file?('품의서/'+String(x.file).replace(/^품의서[\\/]/,'')):'',x.fk||'')){by.pum=(by.pum||0)+1;n++}});j.rows=j.rows||{}}
       if(j&&!isX&&Array.isArray(j.cedula)){j.cedula.forEach(c=>{if(!c||!/^\d{4}-\d\d$/.test(c.ym||'')||!CED_IN[c.kind])return;DB.sscedula=Object.assign({},DB.sscedula||{},{[c.ym+'|'+c.kind]:c});by.paytax=(by.paytax||0)+1;n++});j.rows=j.rows||{}}
       if(j&&!isX&&Array.isArray(j.shipReclose)){j.shipReclose.filter(x=>/^\d{4}-\d\d$/.test(x)).forEach(ym=>{const S=(DB.ship||{})[ym];if(S&&S.close)delete S.close;SET().crCloseReq=uniq([...(SET().crCloseReq||[]),ym])});n++;by.carry=(by.carry||0)+1;j.rows=j.rows||{}}if(j&&!isX&&Array.isArray(j.shipClose)){SET().crCloseReq=uniq([...(SET().crCloseReq||[]),...j.shipClose.filter(x=>/^\d{4}-\d\d$/.test(x))]);n++;by.carry=(by.carry||0)+1;j.rows=j.rows||{}}
       // 한국인급여 지급내역: krPay {emps:[{id,name,accts}],mon:{ym:{krwMxn,krwUsd,rows}}} → 같은 id 직원은 계좌를 새 자료로, 없는 직원은 추가, 달은 새 자료로 바꿈
@@ -6606,12 +6654,12 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(!j||!j.rows)continue;files++;let k=0;IB_MODS.forEach(mod=>(j.rows[mod]||[]).forEach(x=>{const a=ibAdd(mod,x);k+=a;if(a)by[mod]=(by[mod]||0)+a}));n+=k;if(by.outbound)obkInit();
       (DB.inboxLog=DB.inboxLog||[]).unshift({file:path+nm,at:new Date().toISOString(),n:k});DB.inboxLog=DB.inboxLog.slice(0,50);
       try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(txt);await t.close();await dir.removeEntry(nm)}catch(_){}}};
-  try{try{await ibXmlRepair()}catch(_){}await walk(IB.h,'',0);
+  try{try{await ibXmlRepair()}catch(_){}await walk(IB.h,'',0);if(pumMatch())files=files||1;
     IB.last=new Date();if(files){if(by.payroll)hcSyncPay();save();quiet?bgRender():renderMain();if(n)koFix(false)}
     if(IB.dups&&IB.dups.length&&!modal){modal={type:'dup',src:'ib',list:IB.dups};IB.dups=[];renderModal()}
     if(IB.cum&&IB.cum.length){const c=uniq(IB.cum);IB.cum=[];toast(`누계 lista de raya ${c.length}개는 넣지 않았습니다 (${c.join(', ')}). 한 기간짜리 파일을 넣어 주세요`)}
     if(crAutoClose()){save();quiet?bgRender():renderMain()}
-    if(n)toast(`자료함 자료 ${n}건을 반영했습니다 (${Object.entries(by).map(([k,v])=>`${(MODS[k]||{}).name||k} ${v}건`).join(', ')})`,{label:'보기',fn:()=>go(Object.keys(by)[0])});
+    if(n)toast(`자료함 자료 ${n}건을 반영했습니다 (${Object.entries(by).map(([k,v])=>`${(MODS[k]||{}).name||(k==='pum'?'품의서':k)} ${v}건`).join(', ')})`,{label:'보기',fn:()=>go(Object.keys(by)[0]==='pum'?'ap':Object.keys(by)[0])});
     else if(files&&!quiet)toast('자료함 파일을 읽었지만 새 자료가 없습니다 (이미 등록된 CFDI UUID)');else if(!quiet)toast('자료함에 새 파일이 없습니다')}
   catch(e){IB.ok=false;try{renderNav()}catch(_){}}IB.busy=false;return n}
 // 완제품 납품 운송(MADIJA·RHM·DHL): 운영 시작(11월) 이후 제조비용 운반비로 들어간 외상매입은 판관비용 운반비(관리)로 한 번 옮김. 연결된 지급 전표 분류도 같이 (사용자 2026-12-04, 10월 이전은 그대로)
@@ -6631,7 +6679,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261211-111900';let VER_NEW=false;
+const APP_VER='20261214-072057';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6896,6 +6944,12 @@ document.addEventListener('click',e=>{
 $('#scrim').addEventListener('click',closeSide);
 document.addEventListener('dblclick',e=>{const c=e.target.closest&&e.target.closest('td[data-clnote]');if(!c||c.querySelector('textarea'))return;e.preventDefault();const [ym,key]=c.dataset.clnote.split('|'),ta=document.createElement('textarea');ta.value=clNoteOf(ym,key);ta.rows=3;ta.style.cssText='width:100%;min-width:260px;font:inherit;font-size:12px';c.textContent='';c.appendChild(ta);ta.focus();
   ta.addEventListener('blur',()=>{const N=DB.clNote=DB.clNote||{},o=N[ym]=N[ym]||{},t=ta.value.trim();if(t)o[key]=t;else if(/fx$/.test(ym))o[key]='';else delete o[key];save();renderMain()})});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-pumap],[data-pumlink],[data-pumun]');if(!b)return;e.preventDefault();e.stopPropagation();const d=b.dataset;
+  if(d.pumap){modal={type:'pum',id:d.pumap};renderModal();return}
+  const r=modal&&modal.type==='pum'&&DB.ap.find(x=>x.id===modal.id);if(!r)return;
+  if(d.pumun){const p=PUMS().find(x=>x.id===d.pumun);if(p){p.ap=(p.ap||[]).filter(id=>id!==r.id);p.rej=uniq([...(p.rej||[]),r.id])}}
+  if(d.pumlink){const old=pumOf(r);if(old){old.ap=(old.ap||[]).filter(id=>id!==r.id);old.rej=uniq([...(old.rej||[]),r.id])}const p=PUMS().find(x=>x.id===d.pumlink);if(p){p.ap=uniq([...(p.ap||[]),r.id]);p.rej=(p.rej||[]).filter(id=>id!==r.id)}}
+  pumReset();save();closeModal();renderMain();toast(d.pumlink?'품의서를 연결했습니다':'품의서 연결을 해제했습니다')},true);
 document.addEventListener('dblclick',e=>{const c=e.target.closest&&e.target.closest('td[data-cld]');if(c){e.preventDefault();clDetOpen(c.dataset.cld);return}});
 document.addEventListener('dblclick',e=>{const w=e.target.closest&&e.target.closest('[data-arwk]');if(w){e.preventDefault();modal={type:'arwk',k:w.dataset.arwk};renderModal()}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'){const w=e.target.closest&&e.target.closest('[data-arwk]');if(w){modal={type:'arwk',k:w.dataset.arwk};renderModal()}}});
