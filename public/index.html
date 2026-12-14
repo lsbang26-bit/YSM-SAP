@@ -2793,6 +2793,8 @@ function krToolbar(){const ym=krYm(),L=[...new Set([...krYms(),ym])].sort().reve
     <button type="button" class="btn" data-krnew="1" title="다음 달 지급내역을 마지막 달 내용으로 만듭니다">＋ 다음 달 만들기</button><button type="button" class="btn" data-go="kracct" title="직원별 입금계좌 등록·변경">🏦 계좌정보</button></div>`}
 // 필터: 이름 검색 · 지급 통화 · 은행
 const krFlt=()=>UI.krflt||(UI.krflt={q:'',cur:'',bank:''});
+// 체크한 직원 (달마다 따로, 저장하지 않음) → 필터 줄 오른쪽에 선택 합계
+const krSel=ym=>{UI.krsel=UI.krsel||{};return UI.krsel[ym]||(UI.krsel[ym]=new Set())};
 const krPass=(e,x)=>{const F=krFlt();if(F.q&&!e.name.toLowerCase().includes(F.q.toLowerCase()))return false;if(F.cur&&(!x||x.cur!==F.cur))return false;if(F.bank&&(!x||!x.a||x.a.bank!==F.bank))return false;return true};
 function krPage(){const K=KR(),ym=krYm(),M=K.mon[ym],nm=+ym.slice(5)+'월';
   const ni=(k,v,w,extra)=>`<input class="knum" data-krf="${k}" value="${v===''||v==null?'':v}" style="width:${w||110}px;text-align:right" ${extra||''}>`;
@@ -2807,17 +2809,21 @@ function krPage(){const K=KR(),ym=krYm(),M=K.mon[ym],nm=+ym.slice(5)+'월';
   const fbar=`<div class="fbar" role="group" aria-label="필터" style="padding:10px 16px"><input type="search" class="fsel ftext${F.q?' on':''}" data-krflt="q" value="${esc(F.q)}" placeholder="이름 검색" aria-label="이름 검색">
     <select class="fsel${F.cur?' on':''}" data-krflt="cur" aria-label="지급 통화"><option value="">지급 통화 전체</option>${['USD','MXN'].map(c=>`<option${F.cur===c?' selected':''}>${c}</option>`).join('')}</select>
     <select class="fsel${F.bank?' on':''}" data-krflt="bank" aria-label="은행"><option value="">은행 전체</option>${banks.map(b=>`<option${F.bank===b?' selected':''}>${esc(b)}</option>`).join('')}</select>
-    ${F.q||F.cur||F.bank?`<button class="btn" data-krfclear="1">필터 해제</button> <span class="muted" style="font-size:12px">${R.length} / ${RA.length}명 표시</span>`:''}</div>`;
+    ${F.q||F.cur||F.bank?`<button class="btn" data-krfclear="1">필터 해제</button> <span class="muted" style="font-size:12px">${R.length} / ${RA.length}명 표시</span>`:''}
+    ${(()=>{const S=krSel(ym),L=RA.filter(o=>o.x&&S.has(o.e.id)),ss=f=>sumBy(L,o=>f(o.x));if(!L.length)return '<span class="muted" style="margin-left:auto;font-size:12px">왼쪽 칸을 체크하면 선택 합계가 여기 나옵니다</span>';
+      const u=ss(x=>x.cur==='USD'?x.pay:0),m=ss(x=>x.cur==='USD'?0:x.pay);
+      return `<span style="margin-left:auto;display:inline-flex;gap:14px;align-items:center;padding:6px 12px;border:1px solid var(--accent,#0070F2);border-radius:8px;font-size:13px"><b>선택 ${L.length}명</b><span>원화 <b>${nf0.format(ss(x=>x.krw))}원</b></span>${u?`<span>USD 지급 <b>${fmtCur(u,'USD')}</b></span>`:''}${m?`<span>MXN 지급 <b>${plain(m)}</b></span>`:''}<span class="muted">급여 합계 MXN ${plain(ss(x=>x.tot))}</span><button type="button" class="btn" data-krselclr="1" style="padding:2px 8px">선택 해제</button></span>`})()}</div>`;
   const accTxt=a=>a?`${a.cur==='USD'?'US$':'Peso'} · ${esc(a.bank)}${krAccNo(a)?'<div class="muted" style="font-size:11px">'+esc(krAccNo(a))+(a.swift?' · SWIFT '+esc(a.swift):'')+'</div>':''}`:'<span class="muted">계좌 없음</span>';
-  const body=R.map(({e,x})=>{if(!x)return `<tr><td>${esc(e.name)}</td><td colspan="9" class="muted">${esc(nm)} 지급 없음</td><td><button class="btn" data-kradd="${esc(e.id)}">＋ 넣기</button></td><td></td><td></td></tr>`;
-    return `<tr data-kre="${esc(e.id)}" style="cursor:pointer" title="더블클릭하면 수정 창이 열립니다"><td><b>${esc(e.name)}</b></td>
+  const SEL=krSel(ym),ckAll=on.length&&on.every(o=>SEL.has(o.e.id));
+  const body=R.map(({e,x})=>{if(!x)return `<tr><td></td><td>${esc(e.name)}</td><td colspan="9" class="muted">${esc(nm)} 지급 없음</td><td><button class="btn" data-kradd="${esc(e.id)}">＋ 넣기</button></td><td></td><td></td></tr>`;
+    return `<tr data-kre="${esc(e.id)}" style="cursor:pointer${SEL.has(e.id)?';background:var(--sel,#EAF2FE)':''}" title="더블클릭하면 수정 창이 열립니다"><td class="c" style="width:28px"><input type="checkbox" data-krck="${esc(e.id)}"${SEL.has(e.id)?' checked':''} aria-label="${esc(e.name)} 선택"></td><td><b>${esc(e.name)}</b></td>
       <td class="n">${nf0.format(x.krw)}</td><td class="n">${plain(x.reg)}</td><td class="n">${x.vr?plain(x.vr):'-'}</td><td class="n">${x.ded?'<span style="color:var(--bad,#C0392B)">-'+(x.cur==='USD'?'US$ ':'')+plain(x.ded)+'</span>':'-'}</td><td class="n"><b>${plain(x.tot)}</b></td><td class="n">${plain(x.usd)}</td>
       <td><span class="pill ${x.cur==='USD'?'warn':'good'}">${x.cur}</span></td><td class="n"><b>${x.cur==='USD'?fmtCur(x.pay,'USD'):plain(x.pay)}</b></td>
       <td>${accTxt(x.a)}</td>
-      <td style="white-space:nowrap"><button class="btn" data-kredit="${esc(e.id)}">수정</button> <button class="btn" data-krrm="${esc(e.id)}" title="${esc(nm)} 지급내역에서 뺍니다">빼기</button></td><td style="white-space:nowrap">${(p=>p?`<span class="pill good">✓ ${esc(p.date.slice(5))}</span> <span class="muted" style="font-size:11px">${esc(p.nocash?'표시만':p.bank||'')}</span> <button class="btn" data-krunpay="${esc(e.id)}" title="지급 완료 취소">취소</button>`:`<button class="btn primary" data-krpay="${esc(e.id)}">지급완료</button>`)(krPaidOf(x.r))}</td><td style="font-size:12px;min-width:160px;white-space:pre-wrap">${esc(x.r.note||'')}</td></tr>`}).join('')||`<tr><td colspan="13" class="muted">필터에 맞는 직원이 없습니다</td></tr>`;
+      <td style="white-space:nowrap"><button class="btn" data-kredit="${esc(e.id)}">수정</button> <button class="btn" data-krrm="${esc(e.id)}" title="${esc(nm)} 지급내역에서 뺍니다">빼기</button></td><td style="white-space:nowrap">${(p=>p?`<span class="pill good">✓ ${esc(p.date.slice(5))}</span> <span class="muted" style="font-size:11px">${esc(p.nocash?'표시만':p.bank||'')}</span> <button class="btn" data-krunpay="${esc(e.id)}" title="지급 완료 취소">취소</button>`:`<button class="btn primary" data-krpay="${esc(e.id)}">지급완료</button>`)(krPaidOf(x.r))}</td><td style="font-size:12px;min-width:160px;white-space:pre-wrap">${esc(x.r.note||'')}</td></tr>`}).join('')||`<tr><td colspan="14" class="muted">필터에 맞는 직원이 없습니다</td></tr>`;
   const tbl=`<div class="card"><header><h2>${esc(ym.slice(0,4))}년 ${esc(nm)} 지급내역 (NOMINA MENSUAL)</h2><span class="meta">줄을 더블클릭하거나 [수정]을 누르면 수정 창이 열립니다 · 지급 통화는 입금계좌의 통화 · 계좌 등록·변경은 <a href="#" data-go="kracct">한국인 계좌정보</a></span><button class="btn primary" data-krpayall="1" style="margin-left:auto" title="표에 보이는 미지급 직원을 한꺼번에 지급 완료 처리">✓ 미지급 전체 지급완료</button><button class="btn" data-krxls="1" style="margin-left:6px">⇩ 엑셀 출력</button></header>${fbar}<div class="tw frz"><table class="tight">
-    <thead><tr><th>이름</th><th class="n">원화 (KRW)</th><th class="n">고정급여 NET-MXN</th><th class="n">변동수당 NET-MXN</th><th class="n" title="입금계좌 통화로 공제 (USD 계좌면 US$, Peso 계좌면 MXN)">공제 (지급 통화)</th><th class="n">급여 합계 MXN</th><th class="n">USD</th><th>지급 통화</th><th class="n">지급액</th><th>입금계좌</th><th></th><th>지급</th><th>비고</th></tr></thead>
-    <tbody>${body}</tbody><tfoot><tr><td>합계 ${on.length}명</td><td class="n">${nf0.format(sm(x=>x.krw))}</td><td class="n">${plain(sm(x=>x.reg))}</td><td class="n">${plain(sm(x=>x.vr))}</td><td class="n">${[['USD','US$ '],['MXN','']].map(([c,p])=>{const v=sm(x=>x.cur===c?x.ded:0);return v?'-'+p+plain(v):''}).filter(Boolean).join('<br>')||'-'}</td><td class="n">${plain(sm(x=>x.tot))}</td><td class="n">${plain(sm(x=>x.usd))}</td><td></td>
+    <thead><tr><th class="c" style="width:28px"><input type="checkbox" data-krck="*"${ckAll?' checked':''} aria-label="보이는 직원 전체 선택"></th><th>이름</th><th class="n">원화 (KRW)</th><th class="n">고정급여 NET-MXN</th><th class="n">변동수당 NET-MXN</th><th class="n" title="입금계좌 통화로 공제 (USD 계좌면 US$, Peso 계좌면 MXN)">공제 (지급 통화)</th><th class="n">급여 합계 MXN</th><th class="n">USD</th><th>지급 통화</th><th class="n">지급액</th><th>입금계좌</th><th></th><th>지급</th><th>비고</th></tr></thead>
+    <tbody>${body}</tbody><tfoot><tr><td></td><td>합계 ${on.length}명</td><td class="n">${nf0.format(sm(x=>x.krw))}</td><td class="n">${plain(sm(x=>x.reg))}</td><td class="n">${plain(sm(x=>x.vr))}</td><td class="n">${[['USD','US$ '],['MXN','']].map(([c,p])=>{const v=sm(x=>x.cur===c?x.ded:0);return v?'-'+p+plain(v):''}).filter(Boolean).join('<br>')||'-'}</td><td class="n">${plain(sm(x=>x.tot))}</td><td class="n">${plain(sm(x=>x.usd))}</td><td></td>
       <td class="n">US$ ${plain(usdPay)}<br>MXN ${plain(mxnPay)}</td><td colspan="2"></td><td style="font-size:12px">완료 ${on.filter(o=>krPaidOf(o.x.r)).length} / ${on.length}명</td><td></td></tr></tfoot></table></div></div>`;
   return `<div class="content">${kpi}${rate}${tbl}</div>`}
 // 수정 팝업 (줄 더블클릭 또는 [수정])
@@ -2851,6 +2857,9 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset||!f.datase
 document.addEventListener('dblclick',e=>{const tr=e.target.closest&&e.target.closest('#main tr[data-kre]');if(!tr||e.target.closest('button,a,input,select'))return;modal={type:'kred',id:tr.dataset.kre};renderModal()});
 document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||t.dataset.krflt!=='q')return;krFlt().q=t.value;const p=t.selectionStart;renderMain();const n=document.querySelector('[data-krflt="q"]');if(n){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.krflt||t.dataset.krflt==='q')return;krFlt()[t.dataset.krflt]=t.value;renderMain()});
+document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.krck)return;const ym=krYm(),S=krSel(ym),K=KR(),M=K.mon[ym];if(!M)return;
+  if(t.dataset.krck==='*'){const ids=K.emps.filter(x=>{const r=krRow(x,M);return r&&krPass(x,r)}).map(x=>x.id);if(t.checked)ids.forEach(i=>S.add(i));else ids.forEach(i=>S.delete(i))}else{if(t.checked)S.add(t.dataset.krck);else S.delete(t.dataset.krck)}renderMain()});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-krselclr]');if(!b)return;e.preventDefault();krSel(krYm()).clear();renderMain()});
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-krfclear]');if(!b)return;e.preventDefault();UI.krflt={q:'',cur:'',bank:''};renderMain()});
 // 지급 완료 (사용자 2026-12-10): 출금 은행을 골라 경리자료에 직원별 출금 전표(판관비용 · 급여)를 만들고 r.paid={date,bank,cash}에 남김.
 // 경리자료에서 전표를 지우면 다시 미지급으로 보임 (nocash=표시만 한 경우는 그대로 지급 완료)
@@ -6716,7 +6725,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261214-135215';let VER_NEW=false;
+const APP_VER='20261214-150316';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
