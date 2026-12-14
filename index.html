@@ -6630,9 +6630,11 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(/\.xlsx?$/i.test(nm)&&/^급여\//.test(path)&&window.XLSX&&!/^~\$/.test(nm)){let o=null,buf=null;const fl=await e.getFile(),fk=path+nm+'|'+fl.size+'|'+fl.lastModified;IB.nx=IB.nx||new Set();if(IB.nx.has(fk))continue;try{buf=await fl.arrayBuffer();const wb=XLSX.read(new Uint8Array(buf),{type:'array'});o=ibRaya(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:true}))}catch(_){}
         if(!o){IB.nx.add(fk);continue}if(o.cum){IB.nx.add(fk);(IB.cum=IB.cum||[]).push(nm);continue}files++;n+=o.n;if(o.n)by.payroll=(by.payroll||0)+o.n;(DB.inboxLog=DB.inboxLog||[]).unshift({file:path+nm,at:new Date().toISOString(),n:o.n});DB.inboxLog=DB.inboxLog.slice(0,50);
         try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(buf);await t.close();await dir.removeEntry(nm)}catch(_){}continue}
-      // 품의서 폴더: 전자결재 HTML. 파일은 옮기지 않고, 크기·수정 시각이 바뀌었을 때만 다시 읽음
-      if(/\.html?$/i.test(nm)&&/^품의서\//.test(path)){const fl=await e.getFile(),fk=fl.size+'|'+fl.lastModified,key=path+nm;IB.nx=IB.nx||new Set();if(IB.nx.has(key+'|'+fk)||PUMS().some(p=>p.file===key&&p.fk===fk))continue;IB.nx.add(key+'|'+fk);
-        let x=null;try{x=pumParse(await fl.text(),ds(new Date(fl.lastModified)))}catch(_){}if(!x||!(x.no||x.date))continue;if(pumMerge(x,key,fk)){files++;n++;by.pum=(by.pum||0)+1;(DB.inboxLog=DB.inboxLog||[]).unshift({file:key,at:new Date().toISOString(),n:1});DB.inboxLog=DB.inboxLog.slice(0,50)}continue}
+      // 품의서 폴더: 전자결재 HTML. 읽은 파일은 품의서\반영완료 폴더로 옮김 (본문 그림은 Claude가 반영완료 폴더에서 읽음)
+      if(/\.html?$/i.test(nm)&&/^품의서\//.test(path)){const fl=await e.getFile(),fk=fl.size+'|'+fl.lastModified,key=path+nm;IB.nx=IB.nx||new Set();if(IB.nx.has(key+'|'+fk))continue;IB.nx.add(key+'|'+fk);
+        const known=PUMS().some(p=>p.file===key&&p.fk===fk);let x=null,txt='';try{txt=await fl.text();if(!known)x=pumParse(txt,ds(new Date(fl.lastModified)))}catch(_){}if(!known&&(!x||!(x.no||x.date)))continue;
+        if(!known&&pumMerge(x,key,fk)){files++;n++;by.pum=(by.pum||0)+1;(DB.inboxLog=DB.inboxLog||[]).unshift({file:key,at:new Date().toISOString(),n:1});DB.inboxLog=DB.inboxLog.slice(0,50)}
+        try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(await fl.arrayBuffer());await t.close();await dir.removeEntry(nm)}catch(_){}continue}
       const isX=/\.xml$/i.test(nm);if(!isX&&!/\.ysm\.json$/i.test(nm))continue;let j=null,txt='';try{txt=await (await e.getFile()).text();j=isX?ibXml(txt,path):JSON.parse(txt)}catch(_){}
       if(j&&!isX&&(j.skip||j.fix)){if(Array.isArray(j.skip))DB.ibSkip=[...new Set([...(DB.ibSkip||[]),...j.skip.map(u=>String(u).toLowerCase())])];if(j.fix)DB.ibFix=Object.assign(DB.ibFix||{},j.fix);j.rows=j.rows||{}}
       // Claude가 은행 계좌를 새로 만드는 경우: banks [{name,cur,open,since}] → 같은 이름이 없을 때만 추가 (upd:1 이면 기존 계좌의 기초잔고·기준일을 고침)
@@ -6693,7 +6695,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261214-074551';let VER_NEW=false;
+const APP_VER='20261214-095429';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
