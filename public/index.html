@@ -6594,19 +6594,40 @@ const pumParty=r=>'vendor' in r?(r.vendor||''):(r.party||'')+' '+(r.memo||'');
 function pumCands(p,all){const used=all?null:new Set(PUMS().flatMap(x=>x.ap||[])),rej=new Set(p.rej||[]),ref=p.fecha||p.date;
   return DB.ap.concat(DB.cash.filter(pumCashOk)).filter(r=>!rej.has(r.id)&&(!used||!used.has(r.id))&&+r.amount>0&&(r.cur||'MXN')===(p.cur||'MXN')&&Math.abs(+r.amount-+p.total)<=Math.max(1,+p.total*0.005)&&pumVsim(p.vendor,pumParty(r))&&validD(r.date)&&(!validD(ref)||Math.abs(diffD(r.date,ref))<=90))
     .sort((a,b)=>(p.folio&&pumFo(b.folio)===pumFo(p.folio))-(p.folio&&pumFo(a.folio)===pumFo(p.folio))||(validD(ref)?Math.abs(diffD(a.date,ref))-Math.abs(diffD(b.date,ref)):0))}
-function pumMatch(){let n=0;PUMS().forEach(p=>{if((p.ap&&p.ap.length)||!(+p.total>0)||!p.vendor)return;const C=pumCands(p);if(C.length){p.ap=[C[0].id];n++}});if(n)pumReset();return n}
+function pumMatchInv(p){const used=new Set(PUMS().flatMap(x=>x.ap||[])),rej=new Set(p.rej||[]);let n=0;
+  (p.inv||[]).forEach(v=>{const cur=v.cur||p.cur||'MXN',amt=+v.amount||0,fo=pumFo(v.folio);if(amt<=0&&!fo)return;
+    if((p.ap||[]).some(id=>{const r=pumRowOf(id);return r&&((fo&&pumFo(r.folio)===fo)||(amt>0&&Math.abs(+r.amount-amt)<=Math.max(1,amt*0.005)))}))return;
+    const C=DB.ap.filter(r=>!used.has(r.id)&&!rej.has(r.id)&&(r.cur||'MXN')===cur&&pumVsim(p.vendor,r.vendor||'')&&((fo&&pumFo(r.folio)===fo)||(amt>0&&Math.abs(+r.amount-amt)<=Math.max(1,amt*0.005))))
+      .sort((a,b)=>(fo&&pumFo(b.folio)===fo)-(fo&&pumFo(a.folio)===fo));if(C.length){p.ap=uniq([...(p.ap||[]),C[0].id]);used.add(C[0].id);n++}});return n}
+function pumMatch(){let n=0;PUMS().forEach(p=>{if((p.inv||[]).length&&p.vendor){n+=pumMatchInv(p);return}if((p.ap&&p.ap.length)||!(+p.total>0)||!p.vendor)return;const C=pumCands(p);if(C.length){p.ap=[C[0].id];n++}});if(n)pumReset();return n}
 function pumMerge(x,file,fk){if(!x)return 0;const P=PUMS(),key=String(x.no||'').trim();let p=key?P.find(q=>q.no===key):null;if(!p&&file)p=P.find(q=>q.file===file);
   if(!p){if(!key&&!file)return 0;p={id:uid(),ap:[]};P.push(p)}
   ['no','date','fin','title','drafter','dept','st'].forEach(k=>{if(x[k])p[k]=x[k]});['vendor','folio','fecha','cur'].forEach(k=>{if(x[k]&&(!p[k]||x.byClaude||k==='cur'&&!p.vendor))p[k]=x[k]});if(+x.total>0&&(!(+p.total>0)||x.byClaude))p.total=+x.total;
-  if(Array.isArray(x.ap)&&x.ap.length)p.ap=x.ap.filter(id=>pumRowOf(id));if(file){p.file=file;p.fk=fk}pumReset();return 1}
+  if(Array.isArray(x.inv))p.inv=x.inv.filter(v=>v&&(v.folio||+v.amount));if(x.dir)p.dir=String(x.dir);if(Array.isArray(x.att))p.att=x.att.map(String);if(Array.isArray(x.ap)&&x.ap.length)p.ap=x.ap.filter(id=>pumRowOf(id));if(file){p.file=file;p.fk=fk}pumReset();return 1}
+// 품의서 묶음 폴더 (품의서\<폴더>\ 안에 품의서 HTML + 견적서·인보이스·Factura): HTML을 읽고 나머지 파일 이름을 첨부(att)로 저장한 뒤 폴더째 품의서\반영완료\<폴더>로 옮김
+// 복사 중인 폴더를 옮기지 않도록 마지막 파일이 저장된 지 20초가 지난 폴더만 처리
+async function pumDir(h,nm,parent){const F=[];for await(const [fn,fe] of h.entries())if(fe.kind==='file'&&!/^~\$/.test(fn))F.push([fn,await fe.getFile()]);if(!F.length)return 0;
+  if(Date.now()-Math.max(...F.map(x=>x[1].lastModified))<20000)return 0;const H=F.filter(x=>/\.html?$/i.test(x[0]));if(!H.length)return 0;const att=F.filter(x=>!/\.html?$/i.test(x[0])&&!/\.ysm\.json$/i.test(x[0])).map(x=>x[0]).sort();let k=0;
+  for(const [fn,fl] of H){const key='품의서/'+nm+'/'+fn,fk=fl.size+'|'+fl.lastModified;let x=null;try{x=pumParse(await fl.text(),ds(new Date(fl.lastModified)))}catch(_){}if(!x||!(x.no||x.date||x.title))continue;
+    if(pumMerge(x,key,fk)){const p=PUMS().find(q=>q.file===key);if(p){p.dir=nm;p.att=att}k++;(DB.inboxLog=DB.inboxLog||[]).unshift({file:key,at:new Date().toISOString(),n:1});DB.inboxLog=DB.inboxLog.slice(0,50)}}
+  try{const done=await (await parent.getDirectoryHandle('반영완료',{create:true})).getDirectoryHandle(nm,{create:true});
+    for(const [fn,fl] of F){const t=await (await done.getFileHandle(fn,{create:true})).createWritable();await t.write(await fl.arrayBuffer());await t.close()}await parent.removeEntry(nm,{recursive:true})}catch(_){}
+  return k}
+// 첨부 파일 열기: 품의서\반영완료\<폴더>\<파일> (없으면 품의서\<폴더>)
+async function pumOpenAtt(p,fn){if(!IB.h||!IB.ok){toast('Claude 자료함을 먼저 연결하세요');return}const w=window.open('','_blank');
+  try{const q=await IB.h.getDirectoryHandle('품의서');let d=null;try{d=await (await q.getDirectoryHandle('반영완료')).getDirectoryHandle(p.dir)}catch(_){d=await q.getDirectoryHandle(p.dir)}
+    const f=await (await d.getFileHandle(fn)).getFile(),u=URL.createObjectURL(f);if(w)w.location.href=u;else window.open(u,'_blank');setTimeout(()=>URL.revokeObjectURL(u),120000)}catch(_){if(w)w.close();toast('첨부 파일을 찾지 못했습니다: '+fn)}}
+function pumAttHtml(p){const A=(p&&p.att)||[],I=(p&&p.inv)||[];if(!A.length&&!I.length)return '';
+  return `<div style="font-size:12px">${I.length?`<div style="margin-bottom:4px"><b>인보이스·Factura ${I.length}건</b> · ${I.map(v=>`${esc(v.folio||'')} ${+v.amount?fmtCur(+v.amount,v.cur||p.cur||'MXN',1):''}${v.note?` (${esc(v.note)})`:''}`).join(' · ')}</div>`:''}
+    ${A.length?`<div><b>첨부</b> ${A.map(fn=>`<button type="button" class="btn" style="padding:2px 8px;font-size:12px;margin:2px" data-pumatt="${esc(p.id)}" data-fn="${esc(fn)}">📎 ${esc(fn)}</button>`).join('')}</div>`:''}</div>`}
 function pumModal(){const r=pumRowOf(modal.id);if(!r)return '';const isC=!DB.ap.includes(r);const cur=pumOf(r),P=PUMS(),tot=+r.amount||0,
     sc=p=>(pumVsim(p.vendor||'',pumParty(r))?0:1e6)+(+p.total>0?Math.abs(+p.total-tot)/Math.max(1,tot)*1e4:5e3)+(validD(p.date)&&validD(r.date)?Math.abs(diffD(p.date,r.date)):999),
     free=P.filter(p=>p!==cur&&!(p.ap||[]).length).sort((a,b)=>sc(a)-sc(b)).slice(0,40),
-    row=(p,btn)=>`<tr><td>${esc(p.date||'')}</td><td>${esc(p.fin||'')}</td><td>${esc(p.no||'')}</td><td>${esc(p.title||'')}</td><td>${esc(p.vendor||'')}</td><td class="n">${+p.total>0?fmtCur(+p.total,p.cur||'MXN',1):''}</td><td>${esc(p.folio||'')}</td><td class="c">${btn}</td></tr>`;
+    row=(p,btn)=>`<tr><td>${esc(p.date||'')}${(p.att||[]).length?` <span title="첨부 ${(p.att||[]).length}건">📎</span>`:''}</td><td>${esc(p.fin||'')}</td><td>${esc(p.no||'')}</td><td>${esc(p.title||'')}</td><td>${esc(p.vendor||'')}</td><td class="n">${+p.total>0?fmtCur(+p.total,p.cur||'MXN',1):''}</td><td>${esc(p.folio||'')}</td><td class="c">${btn}</td></tr>`;
   return `<div class="modal-bg"><div class="modal lg" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt">품의서 연결</h3><button type="button" class="x" data-close="1" aria-label="닫기">×</button></header>
     <div class="mbody" style="display:grid;gap:12px"><div><b>${esc(isC?(r.party||''):(r.vendor||''))}</b>${isC?` · ${esc(r.memo||'')} · ${esc(bankOf(r)||'')}`:` · Factura ${esc(r.folio||'–')}`} · ${esc(r.date||'')} · ${fmtCur(tot,r.cur||'MXN',1)}</div>
     <div class="tw" style="max-height:56vh;overflow:auto"><table class="tight"><thead><tr><th>기안일</th><th>최종 승인</th><th>문서번호</th><th>제목</th><th>공급사</th><th class="n">합계</th><th>Factura</th><th class="c"></th></tr></thead><tbody>
-    ${cur?row(cur,`<button class="btn" data-pumun="${cur.id}">연결 해제</button>`):''}
+    ${cur?row(cur,`<button class="btn" data-pumun="${cur.id}">연결 해제</button>`)+(pumAttHtml(cur)?`<tr><td colspan="8">${pumAttHtml(cur)}</td></tr>`:''):''}
     ${free.map(p=>row(p,`<button class="btn" data-pumlink="${p.id}">연결</button>`)).join('')||(cur?'':'<tr><td colspan="8" class="muted">연결할 품의서가 없습니다. 자료함\\품의서 폴더에 저장하면 자동으로 읽습니다</td></tr>')}
     </tbody></table></div></div></div></div>`}
 function dupModal(){const L=modal.list||[],one=L[0];
@@ -6618,7 +6639,7 @@ function dupModal(){const L=modal.list||[],one=L[0];
 async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let n=0,files=0;const by={};
   // 자료함 바로 아래와 하위 폴더(외상매입·외상매출·급여 …)까지 읽음. 각 폴더의 "반영완료"는 건너뜀
   const walk=async(dir,path,depth)=>{let done=null;const ents=[];for await(const ne of dir.entries())ents.push(ne);ents.sort((a,b)=>(/\.json$/i.test(b[0])?1:0)-(/\.json$/i.test(a[0])?1:0));for(const [nm,e] of ents){
-      if(e.kind==='directory'){if(nm!=='반영완료'&&depth<2)await walk(e,path+nm+'/',depth+1);continue}
+      if(e.kind==='directory'){if(path==='품의서/'&&nm!=='반영완료'){const k=await pumDir(e,nm,dir);if(k){files++;n+=k;by.pum=(by.pum||0)+k}continue}if(nm!=='반영완료'&&depth<2)await walk(e,path+nm+'/',depth+1);continue}
       // 시산표 폴더: CONTPAQ Trial Balance 엑셀. 파일은 옮기지 않고, 크기·수정 시각이 바뀌었을 때만 다시 읽음
       if(/\.xlsx?$/i.test(nm)&&/^시산표\//.test(path)&&window.XLSX&&!/^~\$/.test(nm)){const fl=await e.getFile(),fk=fl.size+'|'+fl.lastModified,key=path+nm;IB.nx=IB.nx||new Set();if(!TB_OK||IB.nx.has(key+'|'+fk)||((DB.tb||{}).fk||{})[key]===fk)continue;
         let ks=[];try{ks=tbMerge(tbParse(XLSX.read(new Uint8Array(await fl.arrayBuffer()),{type:'array'})),fk,key)}catch(_){}IB.nx.add(key+'|'+fk);if(!ks.length)continue;
@@ -6695,7 +6716,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261214-101220';let VER_NEW=false;
+const APP_VER='20261214-135215';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6960,6 +6981,7 @@ document.addEventListener('click',e=>{
 $('#scrim').addEventListener('click',closeSide);
 document.addEventListener('dblclick',e=>{const c=e.target.closest&&e.target.closest('td[data-clnote]');if(!c||c.querySelector('textarea'))return;e.preventDefault();const [ym,key]=c.dataset.clnote.split('|'),ta=document.createElement('textarea');ta.value=clNoteOf(ym,key);ta.rows=3;ta.style.cssText='width:100%;min-width:260px;font:inherit;font-size:12px';c.textContent='';c.appendChild(ta);ta.focus();
   ta.addEventListener('blur',()=>{const N=DB.clNote=DB.clNote||{},o=N[ym]=N[ym]||{},t=ta.value.trim();if(t)o[key]=t;else if(/fx$/.test(ym))o[key]='';else delete o[key];save();renderMain()})});
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('[data-pumatt]');if(!a)return;e.preventDefault();e.stopPropagation();const p=PUMS().find(x=>x.id===a.dataset.pumatt);if(p)pumOpenAtt(p,a.dataset.fn)},true);
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-pumap],[data-pumlink],[data-pumun]');if(!b)return;e.preventDefault();e.stopPropagation();const d=b.dataset;
   if(d.pumap){modal={type:'pum',id:d.pumap};renderModal();return}
   const r=modal&&modal.type==='pum'&&pumRowOf(modal.id);if(!r)return;
