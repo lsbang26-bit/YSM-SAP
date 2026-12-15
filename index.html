@@ -6620,6 +6620,18 @@ function pumMerge(x,file,fk){if(!x)return 0;const P=PUMS(),key=/XXXX/i.test(Stri
   if(!p){if(!key&&!file)return 0;p={id:uid(),ap:[]};P.push(p)}
   ['no','date','fin','title','drafter','dept','st'].forEach(k=>{if(x[k])p[k]=x[k]});['vendor','folio','fecha','cur'].forEach(k=>{if(x[k]&&(!p[k]||x.byClaude||k==='cur'&&!p.vendor))p[k]=x[k]});if(+x.total>0&&(!(+p.total>0)||x.byClaude))p.total=+x.total;
   if(Array.isArray(x.inv))p.inv=x.inv.filter(v=>v&&(v.folio||+v.amount));if(x.dir)p.dir=String(x.dir);if(Array.isArray(x.att))p.att=x.att.map(String);if(Array.isArray(x.ap)&&x.ap.length)p.ap=x.ap.filter(id=>pumRowOf(id));if(file){p.file=file;p.fk=fk}pumReset();return 1}
+// 품의서 ZIP (전자결재 내보내기 "[결재]<제목>_<시각>.zip"): 품의서\<제목_시각>\ 폴더로 풀고 (이미 풀린 폴더가 있으면 그대로) ZIP은 품의서\반영완료로 옮김. 폴더는 다음 확인 때 pumDir이 읽음
+async function unzipBuf(ab){const u=new Uint8Array(ab),v=new DataView(ab);let e=u.length-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;if(e<0)return [];const cnt=v.getUint16(e+10,true),td=new TextDecoder('utf-8');let p=v.getUint32(e+16,true);const out=[];
+  for(let i=0;i<cnt;i++){if(v.getUint32(p,true)!==0x02014b50)break;const m=v.getUint16(p+10,true),cs=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),lo=v.getUint32(p+42,true),name=td.decode(u.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+    if(/\/$/.test(name))continue;const st=lo+30+v.getUint16(lo+26,true)+v.getUint16(lo+28,true),raw=u.subarray(st,st+cs);let data=null;
+    if(m===0)data=raw;else if(m===8)data=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());else continue;
+    const bn=name.split(/[\\/]/).pop();if(bn)out.push([bn,data])}return out}
+async function pumZip(fe,nm,dir){const fl=await fe.getFile();if(Date.now()-fl.lastModified<20000)return 0;const base=nm.replace(/\.zip$/i,'').replace(/^\[결재\]\s*/,'').replace(/[~<>:"|?*]/g,'-').trim();if(!base)return 0;
+  let ex=false;try{await dir.getDirectoryHandle(base);ex=true}catch(_){}if(!ex)try{await (await dir.getDirectoryHandle('반영완료')).getDirectoryHandle(base);ex=true}catch(_){}
+  const buf=await fl.arrayBuffer();if(!ex){const F=await unzipBuf(buf);if(!F.some(x=>/\.html?$/i.test(x[0])))return 0;const d=await dir.getDirectoryHandle(base,{create:true});
+    for(const [fn,data] of F){try{const t=await (await d.getFileHandle(fn.replace(/[~<>:"|?*]/g,'-'),{create:true})).createWritable();await t.write(data);await t.close()}catch(_){}}}
+  try{const done=await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(buf);await t.close();await dir.removeEntry(nm)}catch(_){}
+  (DB.inboxLog=DB.inboxLog||[]).unshift({file:'품의서/'+nm,at:new Date().toISOString(),n:0});DB.inboxLog=DB.inboxLog.slice(0,50);return 1}
 // 품의서 묶음 폴더 (품의서\<폴더>\ 안에 품의서 HTML + 견적서·인보이스·Factura): HTML을 읽고 나머지 파일 이름을 첨부(att)로 저장한 뒤 폴더째 품의서\반영완료\<폴더>로 옮김
 // 복사 중인 폴더를 옮기지 않도록 마지막 파일이 저장된 지 20초가 지난 폴더만 처리
 async function pumDir(h,nm,parent){const F=[];for await(const [fn,fe] of h.entries())if(fe.kind==='file'&&!/^~\$/.test(fn))F.push([fn,await fe.getFile()]);if(!F.length)return 0;
@@ -6667,6 +6679,7 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(/\.xlsx?$/i.test(nm)&&/^급여\//.test(path)&&window.XLSX&&!/^~\$/.test(nm)){let o=null,buf=null;const fl=await e.getFile(),fk=path+nm+'|'+fl.size+'|'+fl.lastModified;IB.nx=IB.nx||new Set();if(IB.nx.has(fk))continue;try{buf=await fl.arrayBuffer();const wb=XLSX.read(new Uint8Array(buf),{type:'array'});o=ibRaya(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:true}))}catch(_){}
         if(!o){IB.nx.add(fk);continue}if(o.cum){IB.nx.add(fk);(IB.cum=IB.cum||[]).push(nm);continue}files++;n+=o.n;if(o.n)by.payroll=(by.payroll||0)+o.n;(DB.inboxLog=DB.inboxLog||[]).unshift({file:path+nm,at:new Date().toISOString(),n:o.n});DB.inboxLog=DB.inboxLog.slice(0,50);
         try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(buf);await t.close();await dir.removeEntry(nm)}catch(_){}continue}
+      if(/\.zip$/i.test(nm)&&path==='품의서/'){try{if(await pumZip(e,nm,dir))files++}catch(_){}continue}
       // 품의서 폴더: 전자결재 HTML. 읽은 파일은 품의서\반영완료 폴더로 옮김 (본문 그림은 Claude가 반영완료 폴더에서 읽음)
       if(/\.html?$/i.test(nm)&&/^품의서\//.test(path)){const fl=await e.getFile(),fk=fl.size+'|'+fl.lastModified,key=path+nm;IB.nx=IB.nx||new Set();if(IB.nx.has(key+'|'+fk))continue;IB.nx.add(key+'|'+fk);
         const known=PUMS().some(p=>p.file===key&&p.fk===fk);let x=null,txt='';try{txt=await fl.text();if(!known)x=pumParse(txt,ds(new Date(fl.lastModified)))}catch(_){}if(!known&&(!x||!(x.no||x.date)))continue;
@@ -6732,7 +6745,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261215-101844';let VER_NEW=false;
+const APP_VER='20261215-102530';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
