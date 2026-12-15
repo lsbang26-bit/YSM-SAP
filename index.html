@@ -6616,7 +6616,7 @@ function pumMatchInv(p){const used=new Set(PUMS().flatMap(x=>x.ap||[])),rej=new 
     const C=DB.ap.filter(r=>!used.has(r.id)&&!rej.has(r.id)&&(r.cur||'MXN')===cur&&pumVsim(p.vendor,r.vendor||'')&&((fo&&pumFo(r.folio)===fo)||(amt>0&&Math.abs(+r.amount-amt)<=Math.max(1,amt*0.005))))
       .sort((a,b)=>(fo&&pumFo(b.folio)===fo)-(fo&&pumFo(a.folio)===fo));if(C.length){p.ap=uniq([...(p.ap||[]),C[0].id]);used.add(C[0].id);n++}});return n}
 function pumMatch(){let n=0;PUMS().forEach(p=>{if((p.inv||[]).length&&p.vendor){n+=pumMatchInv(p);return}if((p.ap&&p.ap.length)||!(+p.total>0)||!p.vendor)return;const C=pumCands(p);if(C.length){p.ap=[C[0].id];n++}});if(n)pumReset();return n}
-function pumMerge(x,file,fk){if(!x)return 0;const P=PUMS(),key=String(x.no||'').trim();let p=key?P.find(q=>q.no===key):null;if(!p&&file)p=P.find(q=>q.file===file);
+function pumMerge(x,file,fk){if(!x)return 0;const P=PUMS(),key=/XXXX/i.test(String(x.no||''))?'':String(x.no||'').trim();let p=key?P.find(q=>q.no===key):null;if(!p&&file)p=P.find(q=>q.file===file);
   if(!p){if(!key&&!file)return 0;p={id:uid(),ap:[]};P.push(p)}
   ['no','date','fin','title','drafter','dept','st'].forEach(k=>{if(x[k])p[k]=x[k]});['vendor','folio','fecha','cur'].forEach(k=>{if(x[k]&&(!p[k]||x.byClaude||k==='cur'&&!p.vendor))p[k]=x[k]});if(+x.total>0&&(!(+p.total>0)||x.byClaude))p.total=+x.total;
   if(Array.isArray(x.inv))p.inv=x.inv.filter(v=>v&&(v.folio||+v.amount));if(x.dir)p.dir=String(x.dir);if(Array.isArray(x.att))p.att=x.att.map(String);if(Array.isArray(x.ap)&&x.ap.length)p.ap=x.ap.filter(id=>pumRowOf(id));if(file){p.file=file;p.fk=fk}pumReset();return 1}
@@ -6732,7 +6732,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261214-151711';let VER_NEW=false;
+const APP_VER='20261215-101844';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
