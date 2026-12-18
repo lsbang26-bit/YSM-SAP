@@ -6621,7 +6621,9 @@ async function koFix_(L,gesture){const T=await koTr(gesture);
 setTimeout(()=>koFix(false),3000);setInterval(()=>{if(document.visibilityState==='visible')koFix(false)},60000);
 document.addEventListener('pointerdown',()=>{if(!(KOTR&&KOTR!==KOWEB))koFix(true)},true);
 /* ---------- 백그라운드 갱신(자료함·번역·환율)은 입력 중에는 화면을 다시 그리지 않음: 입력 칸에 커서가 있거나, 신규 등록 칸에 입력한 내용이 있거나, 팝업이 열려 있으면 미룸 ---------- */
-function userBusy(){if(modal)return true;const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest&&a.closest('form'))return true;return [...document.querySelectorAll('form')].some(f=>f.dataset.dirty==='1'&&document.body.contains(f))}
+// 입력 중 보호 (사용자 2026-12-18: 한국인 계좌정보 입력 중 새 버전 자동 새로고침으로 입력이 사라짐): form 밖의 줄 편집 칸도 입력 중으로 봄
+function userBusy(){if(modal)return true;if(document.querySelector('#main [data-kraf],#main [data-kren]'))return true;const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox'&&a.type!=='radio'&&a.closest&&(a.closest('form')||a.closest('#main')))return true;
+  if([...document.querySelectorAll('#main input:not([type=checkbox]):not([type=radio]):not([type=search]),#main textarea')].some(x=>x.value!==x.defaultValue))return true;return [...document.querySelectorAll('form')].some(f=>f.dataset.dirty==='1'&&document.body.contains(f))}
 let BG_PEND=false;function bgRender(){if(userBusy()){BG_PEND=true;return}BG_PEND=false;renderMain()}
 setInterval(()=>{if(BG_PEND&&!userBusy())bgRender()},3000);
 ['input','change'].forEach(ev=>document.addEventListener(ev,e=>{const f=e.target&&e.target.form;if(f&&(f.dataset.reg||f.dataset.edit))f.dataset.dirty='1'},true));
@@ -6815,7 +6817,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261218-075323';let VER_NEW=false;
+const APP_VER='20261218-075801';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
