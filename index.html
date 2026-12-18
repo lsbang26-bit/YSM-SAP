@@ -6787,10 +6787,13 @@ async function ibScan(quiet){if(!IB.h||!IB.ok||IB.busy)return 0;IB.busy=true;let
       if(j&&!isX&&j.invBook&&typeof j.invBook==='object'){const B=Object.assign({},DB.invBook||{});Object.keys(j.invBook).forEach(k=>{if(/^\d{4}-\d\d$/.test(k)){B[k]=j.invBook[k];n++}});DB.invBook=B;by.stock=(by.stock||0)+1;VCACHE.clear();calcReset();j.rows=j.rows||{}}
       if(j&&!isX&&j.opening&&validD(j.opening.date)){DB.opening=j.opening;by.fs=(by.fs||0)+1;n++;calcReset();j.rows=j.rows||{}}
       // apSync: 지우기(del)와 새 건을 함께 담은 외상매입 교체 파일 (예전 버전은 이 키를 모르므로 손대지 않고 남겨 둠)
+      if(j&&!isX&&Array.isArray(j.done))j.rows=j.rows||{};
       if(j&&!isX&&Array.isArray(j.apSync))j.rows=Object.assign({},j.rows,{ap:j.apSync});
       if(!j||!j.rows)continue;files++;let k=0;IB_MODS.forEach(mod=>(j.rows[mod]||[]).forEach(x=>{const a=ibAdd(mod,x);k+=a;if(a)by[mod]=(by[mod]||0)+a}));n+=k;if(by.outbound)obkInit();
       (DB.inboxLog=DB.inboxLog||[]).unshift({file:path+nm,at:new Date().toISOString(),n:k});DB.inboxLog=DB.inboxLog.slice(0,50);
-      try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(txt);await t.close();await dir.removeEntry(nm)}catch(_){}}};
+      try{done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(nm,{create:true})).createWritable();await t.write(txt);await t.close();await dir.removeEntry(nm)}catch(_){}
+      // done: [파일 이름] → Claude가 반영을 끝낸 PDF·인보이스 등을 같은 폴더의 반영완료로 옮김 (사용자 2026-12-18)
+      if(!isX&&Array.isArray(j.done))for(const f of j.done){const fn=String(f||'');if(!fn||/[\\/]/.test(fn)||fn===nm)continue;try{const fh=await dir.getFileHandle(fn),b=await (await fh.getFile()).arrayBuffer();done=done||await dir.getDirectoryHandle('반영완료',{create:true});const t=await (await done.getFileHandle(fn,{create:true})).createWritable();await t.write(b);await t.close();await dir.removeEntry(fn)}catch(_){}}}};
   try{try{await ibXmlRepair()}catch(_){}await walk(IB.h,'',0);if(pumMatch())files=files||1;
     IB.last=new Date();if(files){if(by.payroll)hcSyncPay();save();quiet?bgRender():renderMain();if(n)koFix(false)}
     if(IB.dups&&IB.dups.length&&!modal){modal={type:'dup',src:'ib',list:IB.dups};IB.dups=[];renderModal()}
@@ -6817,7 +6820,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261218-075801';let VER_NEW=false;
+const APP_VER='20261218-085644';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
