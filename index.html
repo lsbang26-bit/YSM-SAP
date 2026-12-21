@@ -2188,12 +2188,13 @@ const viewRows=(m,p,id)=>m.filters?rowsFor(m,p).filter(matchF(m,id)):rowsFor(m,p
 // 필터 합계: 지금 걸러진 줄의 공급가·부가세·합계·수금·잔액 (MXN 환산, 통화별 원금도 함께)
 function fsumHTML(m,p,id){
   // 사용자 2026-12-11: 합계는 거래 통화로 (US$ 줄, MXN 줄 따로). 환산하지 않음
-  const rs=viewRows(m,p,id), on=fltOn(m,id).length, cs=['USD','MXN'].concat(uniq(rs.map(r=>r.cur||'MXN')).filter(c=>c!=='USD'&&c!=='MXN')).filter(c=>rs.some(r=>(r.cur||'MXN')===c));
+  // 사용자 2026-12-21: 줄을 체크하면 체크한 줄만 합계 (선택 합계)
+  const _sel=selVisible(id), rs=_sel.length?_sel:viewRows(m,p,id), on=fltOn(m,id).length, cs=['USD','MXN'].concat(uniq(rs.map(r=>r.cur||'MXN')).filter(c=>c!=='USD'&&c!=='MXN')).filter(c=>rs.some(r=>(r.cur||'MXN')===c));
   const it=(l,v,b)=>`<div><span>${l}</span><b${b?' class="strong"':''}>${v}</b></div>`;
   const line=c=>{const R=rs.filter(r=>(r.cur||'MXN')===c),f=r=>c==='MXN'?1:rowFx(r)||1,S=g=>sumBy(R,r=>g(r)/f(r)),o=v=>fmtCur(v,c);
     return `<div class="fsr"><span class="fcur">${c==='USD'?'US$':esc(c)} · ${R.length}건</span>${m===MODS.ap?`${it('금액',o(S(M('sub'))))}${it('할인',o(S(M('disc'))))}${it('부가세',o(S(ivaPart)))}${it('부가세 Ret',o(S(M('ivaRet'))))}${it('ISR Ret',o(S(M('isrRet'))))}${it('합계',o(S(M('amount'))),1)}${it('지급액',o(S(M('paid'))))}${it('잔액',o(S(apBal)),1)}`
     :`${it('공급가액',o(S(M('sub'))))}${it('부가세',o(S(r=>mx(r,'amount')-mx(r,'sub'))))}${it('합계',o(S(M('amount'))),1)}${it('수금액',o(S(M('received'))))}${it('잔액',o(S(arBal)),1)}`}</div>`};
-  return `<div class="fsum${on?' on':''}" style="flex-direction:column;align-items:stretch"><span class="fl">${on?'필터 합계':'기간 합계'} · ${rs.length}건 · ${uniq(rs.map(r=>String(r.folio||'').trim()).filter(Boolean)).length} Factura · 거래 통화 기준</span>
+  return `<div class="fsum${on?' on':''}" style="flex-direction:column;align-items:stretch"><span class="fl">${_sel.length?'선택 합계':on?'필터 합계':'기간 합계'} · ${rs.length}건 · ${uniq(rs.map(r=>String(r.folio||'').trim()).filter(Boolean)).length} Factura · 거래 통화 기준</span>
     ${cs.map(line).join('')||'<div class="fsr muted">자료 없음</div>'}</div>`;
 }
 function filterBar(m,p,id){
@@ -2286,6 +2287,7 @@ function syncSel(){
       el.innerHTML=`<span>선택 ${rs.length}건</span>${I.length?`<span>입금 <b>${f(sm(I))}</b></span>`:''}${O.length?`<span>출금 <b>${f(sm(O))}</b></span>`:''}${I.length&&O.length?`<span>순액 <b>${f(sm(I)-sm(O))}</b></span>`:''}${!u&&cs.includes('USD')?'<span class="dim">MXN 환산</span>':''}`;return}
     const tot=sumBy(rs,M('amount')),bal=sumBy(rs,isAP?apBal:arBal),cs=uniq(rs.map(r=>r.cur||'MXN'));
     el.innerHTML=`<span>선택 ${rs.length}건</span><span>합계 <b>${money(tot)}</b></span><span>잔액 <b>${money(bal)}</b></span>${cs.length===1&&cs[0]==='USD'?`<span class="dim">${fmtCur(sumBy(rs,r=>+r.amount||0),'USD',1)}</span>`:''}`});
+  document.querySelectorAll('[id^="fsum-"]').forEach(el=>{const id=el.id.slice(5),m=MODS[id];if(m&&m.fsum)el.innerHTML=fsumHTML(m,curPeriod(),id)});
   document.querySelectorAll('table[data-seltbl]').forEach(t=>{const all=[...t.querySelectorAll('[data-selrow]')],on=all.filter(x=>x.checked).length,h=t.querySelector('[data-selall]');
     if(h){h.checked=!!all.length&&on===all.length;h.indeterminate=on>0&&on<all.length}all.forEach(x=>x.closest('tr').classList.toggle('sel',x.checked))});
 }
@@ -6820,7 +6822,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261218-085644';let VER_NEW=false;
+const APP_VER='20261221-141933';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
