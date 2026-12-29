@@ -6822,7 +6822,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 // 새로고침 뒤에는 Chrome이 폴더 권한을 다시 물을 수 있음: 화면을 처음 누를 때 자동으로 다시 연결 (권한 창에서 "방문할 때마다 허용"을 고르면 다음부터는 묻지 않음)
 let IB_TRY=false;document.addEventListener('pointerdown',()=>{if(IB.h&&!IB.ok&&!IB_TRY){IB_TRY=true;ibReconnect()}},true);
 /* ---------- 새 버전 자동 새로고침: 웹에 새 버전이 올라오면 입력 중이 아닐 때 자동으로 다시 불러옴 (자료는 브라우저에 그대로 남음) ---------- */
-const APP_VER='20261221-141933';let VER_NEW=false;
+const APP_VER='20261229-160044';let VER_NEW=false;
 async function verCheck(){if(!/^https?:/.test(location.protocol)||APP_VER.startsWith('__'))return;try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_VER='([^']+)'/);if(m&&m[1]!==APP_VER){VER_NEW=true;verTry()}}catch(_){}}
 /* ---------- 같은 화면을 다시 그릴 때(자동 번역·자료함·저장 등) 스크롤 위치를 그대로 유지. 다른 화면으로 이동할 때만 맨 위로 ---------- */
 const scrEls=()=>{const m=$('#main');return [document.scrollingElement,m,m&&m.parentElement].filter(Boolean)};
@@ -6840,7 +6840,7 @@ function bkFoot(){
   if(ART)return `<div class="bkbox"><span class="bkst ok">📱 PC 자료 보기${SYNC_INFO&&SYNC_INFO.savedAt?' · '+bkTime(SYNC_INFO.savedAt)+' 기준':' · 아직 올라온 자료 없음'}</span><span class="muted small">휴대폰에서 고친 내용은 PC에 반영되지 않습니다</span></div>`;
   const st=BK.h?(BK.ok?`<span class="bkst ok">💾 ${esc(BK.name)} 자동 저장${BK.at?' · '+bkTime(BK.at):''}</span>`:`<button class="bkbtn warn" data-bk="re">💾 백업 파일 다시 연결 (${esc(BK.name)})</button>`)
     :`<button class="bkbtn" data-bk="conn">💾 백업 파일 연결 (자동 저장)</button>`;
-  const ib=IB.h?(IB.ok?`<button class="bkbtn" data-ib="scan" title="연결된 폴더: ${esc(IB.name)} · 1분마다 자동 확인">🤖 Claude 자료함 · ${esc(IB.name)}${IB.last?' · '+bkTime(IB.last):''}</button>`:`<button class="bkbtn warn" data-ib="re">🤖 Claude 자료함 다시 연결 (${esc(IB.name)})</button>`)
+  const ib=IB.h?(IB.ok?`<button class="bkbtn" data-ib="scan" title="연결된 폴더: ${esc(IB.name)} · 1분마다 자동 확인">🤖 Claude 자료함 · ${esc(IB.name)}${IB.last?' · '+bkTime(IB.last):''}</button><button class="bkbtn" data-ib="conn" title="다른 폴더(예: work\\YSM 자료함)로 바꿉니다">📂 자료함 폴더 변경</button>`:`<button class="bkbtn warn" data-ib="re">🤖 Claude 자료함 다시 연결 (${esc(IB.name)})</button>`)
     :`<button class="bkbtn" data-ib="conn" title="Claude가 PC 폴더에 넣은 Factura 자료를 바로 반영합니다">🤖 Claude 자료함 연결</button>`;
   return `<div class="bkbox">${st}${ib}<div class="row"><button data-bk="down">백업 내려받기</button><button data-bk="up">백업 불러오기</button></div></div>`;
 }
